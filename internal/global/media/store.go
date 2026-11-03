@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,16 +16,21 @@ import (
 
 const maxImagePixels int64 = 12_000_000
 
-var ErrInvalidImage = errors.New("invalid image")
+var (
+	ErrInvalidImage  = errors.New("invalid image")
+	ErrInvalidVideo  = errors.New("invalid MP4 video")
+	ErrVideoTooLarge = errors.New("video exceeds configured size limit")
+)
 
 type Store struct {
-	directory string
-	maxBytes  int64
+	directory     string
+	maxBytes      int64
+	maxVideoBytes int64
 }
 
-func NewStore(directory string, maxBytes int64) (*Store, error) {
-	if directory == "" || maxBytes <= 0 {
-		return nil, errors.New("media storage directory and size limit are required")
+func NewStore(directory string, maxBytes, maxVideoBytes int64) (*Store, error) {
+	if directory == "" || maxBytes <= 0 || maxVideoBytes <= 0 {
+		return nil, errors.New("media storage directory and size limits are required")
 	}
 	if err := os.MkdirAll(directory, 0o750); err != nil {
 		return nil, err
@@ -33,10 +39,12 @@ func NewStore(directory string, maxBytes int64) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{directory: absolute, maxBytes: maxBytes}, nil
+	return &Store{directory: absolute, maxBytes: maxBytes, maxVideoBytes: maxVideoBytes}, nil
 }
 
 func (s *Store) MaxBytes() int64 { return s.maxBytes }
+
+func (s *Store) MaxVideoBytes() int64 { return s.maxVideoBytes }
 
 // Save accepts only fully decodable JPEG and PNG files. Re-encoding strips
 // embedded metadata such as EXIF location and prevents user supplied filenames
@@ -84,9 +92,64 @@ func (s *Store) Save(input []byte) (string, error) {
 	return "/media/" + filename, nil
 }
 
+// SaveVideo streams an MP4 file to local storage without buffering the video in memory.
+func (s *Store) SaveVideo(input io.Reader) (string, int64, error) {
+	temporary, err := os.CreateTemp(s.directory, ".video-*.tmp")
+	if err != nil {
+		return "", 0, err
+	}
+	temporaryPath := temporary.Name()
+	defer os.Remove(temporaryPath)
+
+	written, err := io.Copy(temporary, io.LimitReader(input, s.maxVideoBytes+1))
+	if err != nil {
+		_ = temporary.Close()
+		return "", 0, err
+	}
+	if written == 0 || written < 12 {
+		_ = temporary.Close()
+		return "", 0, ErrInvalidVideo
+	}
+	if written > s.maxVideoBytes {
+		_ = temporary.Close()
+		return "", written, ErrVideoTooLarge
+	}
+	var header [12]byte
+	if _, err := temporary.ReadAt(header[:], 0); err != nil || string(header[4:8]) != "ftyp" {
+		_ = temporary.Close()
+		return "", 0, ErrInvalidVideo
+	}
+	if err := temporary.Close(); err != nil {
+		return "", 0, err
+	}
+
+	filename := uuid.NewString() + ".mp4"
+	path := filepath.Join(s.directory, filename)
+	if err := os.Rename(temporaryPath, path); err != nil {
+		return "", 0, err
+	}
+	return "/media/" + filename, written, nil
+}
+
+func (s *Store) RemoveURL(value string) error {
+	const prefix = "/media/"
+	if !strings.HasPrefix(value, prefix) {
+		return os.ErrNotExist
+	}
+	path, err := s.Path(strings.TrimPrefix(value, prefix))
+	if err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
 func validFilename(value string) bool {
 	if strings.HasSuffix(value, ".jpg") || strings.HasSuffix(value, ".png") {
 		_, err := uuid.Parse(strings.TrimSuffix(strings.TrimSuffix(value, ".jpg"), ".png"))
+		return err == nil && filepath.Base(value) == value
+	}
+	if strings.HasSuffix(value, ".mp4") {
+		_, err := uuid.Parse(strings.TrimSuffix(value, ".mp4"))
 		return err == nil && filepath.Base(value) == value
 	}
 	return false

@@ -57,7 +57,7 @@ func main() {
 	authHandler := authhandler.NewHandlerWithOAuth(authService, oauthService, cfg)
 	teamHandler := teamhandler.NewTeamHandler(teamservice.NewTeamService(teamrepository.NewPostgresRepository(postgres)))
 	projectHandler := projecthandler.NewProjectHandler(projectservice.NewProjectService(projectrepository.NewPostgresRepository(postgres)))
-	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes)
+	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes, cfg.MediaMaxVideoBytes)
 	if err != nil {
 		log.Fatal(err)
 	}
