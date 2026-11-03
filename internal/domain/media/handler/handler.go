@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -14,10 +16,13 @@ import (
 
 type Handler struct{ store *media.Store }
 
+const videoTransferTimeout = 10 * time.Minute
+
 func NewHandler(store *media.Store) *Handler { return &Handler{store: store} }
 
 func (h *Handler) Register(router *gin.Engine, api *gin.RouterGroup, auth gin.HandlerFunc) {
 	api.POST("/media/images", auth, h.Upload)
+	api.POST("/media/videos", auth, h.UploadVideo)
 	router.GET("/media/:filename", h.Serve)
 }
 
@@ -48,6 +53,56 @@ func (h *Handler) Upload(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"url": imageURL})
 }
 
+func (h *Handler) UploadVideo(c *gin.Context) {
+	if !setVideoTransferDeadlines(c, true) {
+		return
+	}
+	const multipartOverhead = 512 << 10
+	maxBody := h.store.MaxVideoBytes() + multipartOverhead
+	if c.Request.ContentLength > maxBody {
+		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
+	multipartReader, err := c.Request.MultipartReader()
+	if err != nil {
+		respondVideoRequestError(c, err)
+		return
+	}
+	part, err := multipartReader.NextPart()
+	if err != nil {
+		respondVideoRequestError(c, err)
+		return
+	}
+	if part.FormName() != "file" || part.FileName() == "" {
+		_ = part.Close()
+		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+		return
+	}
+	videoURL, size, err := h.store.SaveVideo(part)
+	closeErr := part.Close()
+	if err != nil {
+		respondVideoStoreError(c, err)
+		return
+	}
+	if closeErr != nil {
+		_ = h.store.RemoveURL(videoURL)
+		respondVideoRequestError(c, closeErr)
+		return
+	}
+	if extraPart, err := multipartReader.NextPart(); err == nil {
+		_ = extraPart.Close()
+		_ = h.store.RemoveURL(videoURL)
+		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+		return
+	} else if !errors.Is(err, io.EOF) {
+		_ = h.store.RemoveURL(videoURL)
+		respondVideoRequestError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"url": videoURL, "sizeBytes": size, "contentType": "video/mp4"})
+}
+
 func (h *Handler) Serve(c *gin.Context) {
 	filename := c.Param("filename")
 	path, err := h.store.Path(filename)
@@ -59,7 +114,13 @@ func (h *Handler) Serve(c *gin.Context) {
 		http.NotFound(c.Writer, c.Request)
 		return
 	}
-	if strings.HasSuffix(filename, ".png") {
+	if strings.HasSuffix(filename, ".mp4") {
+		if !setVideoTransferDeadlines(c, false) {
+			return
+		}
+		c.Header("Content-Type", "video/mp4")
+		c.Header("Accept-Ranges", "bytes")
+	} else if strings.HasSuffix(filename, ".png") {
 		c.Header("Content-Type", "image/png")
 	} else {
 		c.Header("Content-Type", "image/jpeg")
@@ -67,4 +128,41 @@ func (h *Handler) Serve(c *gin.Context) {
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
 	c.Header("X-Content-Type-Options", "nosniff")
 	http.ServeFile(c.Writer, c.Request, path)
+}
+
+func setVideoTransferDeadlines(c *gin.Context, read bool) bool {
+	controller := http.NewResponseController(c.Writer)
+	deadline := time.Now().Add(videoTransferTimeout)
+	if read {
+		if err := controller.SetReadDeadline(deadline); err != nil {
+			response.RespondError(c, http.StatusInternalServerError, err)
+			return false
+		}
+		deadline = deadline.Add(videoTransferTimeout)
+	}
+	if err := controller.SetWriteDeadline(deadline); err != nil {
+		response.RespondError(c, http.StatusInternalServerError, err)
+		return false
+	}
+	return true
+}
+
+func respondVideoRequestError(c *gin.Context, err error) {
+	var maxBytesError *http.MaxBytesError
+	if errors.As(err, &maxBytesError) {
+		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
+		return
+	}
+	response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+}
+
+func respondVideoStoreError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, media.ErrVideoTooLarge):
+		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
+	case errors.Is(err, media.ErrInvalidVideo):
+		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+	default:
+		response.RespondError(c, http.StatusInternalServerError, err)
+	}
 }

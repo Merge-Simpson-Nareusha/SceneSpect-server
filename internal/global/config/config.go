@@ -23,8 +23,10 @@ type Config struct {
 	BcryptCost                                           int
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, MailFrom string
 	SMTPInsecure                                         bool
+	DiscordBotToken, DiscordChannelID                    string
 	MediaStorageDir                                      string
 	MediaMaxImageBytes                                   int64
+	MediaMaxVideoBytes                                   int64
 	OAuth                                                OAuthConfig
 }
 
@@ -58,6 +60,7 @@ func Load() (Config, error) {
 		APIBaseURL:  env("API_BASE_URL", "http://localhost:8080"), MediaStorageDir: env("MEDIA_STORAGE_DIR", "./uploads"),
 		SMTPHost: os.Getenv("SMTP_HOST"), SMTPPort: env("SMTP_PORT", "587"),
 		SMTPUser: os.Getenv("SMTP_USER"), SMTPPassword: os.Getenv("SMTP_PASSWORD"), MailFrom: os.Getenv("MAIL_FROM"),
+		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
 		OAuth: OAuthConfig{
 			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
 			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
@@ -87,6 +90,9 @@ func Load() (Config, error) {
 	if c.MediaMaxImageBytes, err = strconv.ParseInt(env("MEDIA_MAX_IMAGE_BYTES", "5242880"), 10, 64); err != nil || c.MediaMaxImageBytes < 1024 || c.MediaMaxImageBytes > 20*1024*1024 {
 		return c, errors.New("MEDIA_MAX_IMAGE_BYTES must be between 1024 and 20971520")
 	}
+	if c.MediaMaxVideoBytes, err = strconv.ParseInt(env("MEDIA_MAX_VIDEO_BYTES", "94371840"), 10, 64); err != nil || c.MediaMaxVideoBytes < 1024*1024 || c.MediaMaxVideoBytes > 90*1024*1024 {
+		return c, errors.New("MEDIA_MAX_VIDEO_BYTES must be between 1048576 and 94371840")
+	}
 	if c.AccessTTL, err = time.ParseDuration(env("ACCESS_TOKEN_TTL", "15m")); err != nil || c.AccessTTL < time.Minute || c.AccessTTL > 30*time.Minute {
 		return c, errors.New("ACCESS_TOKEN_TTL must be between 1m and 30m")
 	}
@@ -95,6 +101,9 @@ func Load() (Config, error) {
 	}
 	if c.DatabaseURL == "" || c.RedisURL == "" || c.SMTPHost == "" || c.MailFrom == "" {
 		return c, errors.New("DATABASE_URL, REDIS_URL, SMTP_HOST and MAIL_FROM are required")
+	}
+	if err = validateDiscordSignupConfig(&c); err != nil {
+		return c, err
 	}
 	if err = validateCORSOrigins(c.CORSOrigins); err != nil {
 		return c, err
@@ -117,6 +126,28 @@ func Load() (Config, error) {
 		return c, errors.New("production requires secure cookies, HTTPS WEB_ORIGIN, CORS_ORIGINS and API_BASE_URL, and SMTP STARTTLS")
 	}
 	return c, nil
+}
+
+func validateDiscordSignupConfig(c *Config) error {
+	configured := c.DiscordBotToken != "" || c.DiscordChannelID != ""
+	if !configured {
+		return nil
+	}
+	if c.Environment != "development" {
+		return errors.New("Discord signup code delivery is only available when APP_ENV=development")
+	}
+	if c.DiscordBotToken == "" || c.DiscordChannelID == "" {
+		return errors.New("DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID must be configured together")
+	}
+	for _, r := range c.DiscordChannelID {
+		if r < '0' || r > '9' {
+			return errors.New("DISCORD_CHANNEL_ID must contain only digits")
+		}
+	}
+	if strings.ContainsAny(c.DiscordBotToken, " \t\r\n") {
+		return errors.New("DISCORD_BOT_TOKEN must not contain whitespace")
+	}
+	return nil
 }
 
 func validateCORSOrigins(raw string) error {

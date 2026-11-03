@@ -3,7 +3,7 @@ info:
   title: SceneSpect API
   version: 1.0.0
   description: |
-    회원 인증, 팀·프로젝트 권한 및 프로필 API입니다.
+    회원 인증, 팀·프로젝트 관리 및 이미지·영상 업로드 API입니다.
     로그인 API의 accessToken을 Swagger UI 상단의 Authorize에 입력하면 인증이 필요한 API를 바로 실행할 수 있습니다.
     본문이 있는 성공 응답은 실제 JSON 구조 예시를 표시하며, 오류 응답은 `{ "error": "오류 메시지" }` 형식입니다.
 servers:
@@ -231,13 +231,13 @@ paths:
               properties: { signupSessionId: { type: string } }
       responses:
         '200':
-          description: 인증 코드 발송
+          description: 인증 코드 발송. 개발 환경에서 Discord 발송이 설정된 경우 허용 목록의 이메일만 비공개 테스트 채널로 전달됩니다. 이 임시 방식은 이메일 소유권을 확인하지 않습니다.
           content:
             application/json:
               schema: { type: object }
               example:
                 {
-                  "expiresIn": 600,
+                  "expiresIn": 300,
                   "resendAfter": 60
                 }
         '429':
@@ -247,6 +247,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "요청 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요"}
+        '500':
+          description: 메일 또는 개발용 Discord 채널로 코드를 전달하지 못함
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example: {"error": "서버 오류가 발생했습니다"}
         '400':
           description: 요청 본문 형식이 잘못되었거나 필수 입력값이 누락됨
           content:
@@ -1360,6 +1367,7 @@ paths:
                       "name": "SceneSpect API 개선",
                       "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                       "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
+                      "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
                       "visibility": "TEAM",
                       "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                       "accessLevel": "MANAGER",
@@ -1392,7 +1400,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ProjectInput' }
+            schema: { $ref: '#/components/schemas/ProjectCreateInput' }
+            example:
+              name: "SceneSpect API 개선"
+              description: "프로젝트 초기 영상을 연결합니다."
+              thumbnailUrl: "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg"
+              videoUrl: "/media/550e8400-e29b-41d4-a716-446655440022.mp4"
+              visibility: "TEAM"
       responses:
         '201':
           description: 생성된 프로젝트
@@ -1407,6 +1421,7 @@ paths:
                     "name": "SceneSpect API 개선",
                     "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
+                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
                     "visibility": "TEAM",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
@@ -1463,6 +1478,7 @@ paths:
                     "name": "SceneSpect API 개선",
                     "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
+                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
                     "visibility": "TEAM",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
@@ -1507,6 +1523,7 @@ paths:
                     "name": "SceneSpect API 개선",
                     "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
+                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
                     "visibility": "TEAM",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
@@ -1942,6 +1959,60 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "서버 오류가 발생했습니다"}
+  /api/v1/media/videos:
+    post:
+      tags: [Media]
+      summary: 프로젝트 초기 영상 업로드
+      description: MP4 파일을 로컬 저장소에 스트리밍 저장합니다. 업로드 응답의 url을 팀 프로젝트 생성 요청의 videoUrl에 전달하세요. 기본 제한은 90 MiB입니다.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary, description: MP4 video file } }
+            encoding:
+              file:
+                contentType: video/mp4
+      responses:
+        '201':
+          description: 저장된 영상 URL과 파일 정보
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, sizeBytes, contentType]
+                properties:
+                  url: { type: string, example: "/media/550e8400-e29b-41d4-a716-446655440022.mp4" }
+                  sizeBytes: { type: integer, format: int64, example: 31457280 }
+                  contentType: { type: string, example: "video/mp4" }
+              example: { "url": "/media/550e8400-e29b-41d4-a716-446655440022.mp4", "sizeBytes": 31457280, "contentType": "video/mp4" }
+        '400':
+          description: file 필드가 없거나 MP4가 아닌 파일
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { "error": "입력값을 확인해 주세요" }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { "error": "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '413':
+          description: 영상 파일 또는 전체 요청이 크기 제한을 초과함
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { "error": "입력값을 확인해 주세요" }
+        default:
+          description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { "error": "서버 오류가 발생했습니다" }
   /api/v1/media/images:
     post:
       tags: [Media]
@@ -1996,23 +2067,40 @@ paths:
   /media/{filename}:
     get:
       tags: [Media]
-      summary: 업로드 이미지 조회
+      summary: 업로드한 이미지 또는 영상 조회
       security: []
       parameters:
-        - { name: filename, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f-]+\.(jpg|png)$' } }
+        - { name: filename, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f-]+\.(jpg|png|mp4)$' } }
       responses:
         '200':
-          description: JPEG/PNG 이미지
+          description: JPEG/PNG 이미지 또는 MP4 영상
+          headers:
+            Accept-Ranges: { schema: { type: string, example: bytes } }
           content:
             image/jpeg:
               schema: { type: string, format: binary }
             image/png:
               schema: { type: string, format: binary }
+            video/mp4:
+              schema: { type: string, format: binary }
+        '206':
+          description: Range 요청에 따른 영상 일부 바이트
+          headers:
+            Accept-Ranges: { schema: { type: string, example: bytes } }
+            Content-Range: { schema: { type: string, example: "bytes 0-1023/31457280" } }
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
         '404':
-          description: 이미지를 찾을 수 없음
+          description: 이미지 또는 영상을 찾을 수 없음
           content:
             text/plain:
               example: "404 page not found"
+        '416':
+          description: 요청한 영상 바이트 범위가 파일 크기를 벗어남
+          content:
+            text/plain:
+              example: "invalid range"
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:
@@ -2077,3 +2165,12 @@ components:
         description: { type: string, maxLength: 8000 }
         thumbnailUrl: { type: string, format: uri, nullable: true }
         visibility: { type: string, enum: [TEAM, SELECTED], default: TEAM, description: 생성 시 기본값은 TEAM입니다. 수정 시 생략하면 기존 범위를 유지합니다. TEAM은 팀 전체 읽기 허용, SELECTED는 지정 멤버만 접근 }
+    ProjectCreateInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 8000 }
+        thumbnailUrl: { type: string, format: uri, nullable: true }
+        videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4$', nullable: true, description: 먼저 POST /api/v1/media/videos에 MP4를 업로드하고 반환된 url을 전달합니다. }
+        visibility: { type: string, enum: [TEAM, SELECTED], default: TEAM, description: TEAM은 팀원 전체에게 공개하고 SELECTED는 권한을 받은 멤버에게 공개합니다. }

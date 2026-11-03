@@ -49,6 +49,10 @@ func main() {
 	defer redisClient.Close()
 
 	sender := buildMailSender(cfg)
+	if cfg.DiscordBotToken != "" {
+		discordSender := mailer.NewDiscordSignupVerification(cfg.DiscordBotToken, cfg.DiscordChannelID)
+		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: discordSender}
+	}
 	tokenManager := security.TokenManager{Key: cfg.JWTKey, Issuer: cfg.Issuer, Audience: cfg.Audience, TTL: cfg.AccessTTL}
 	authRepository := authrepository.NewPostgresAuthRepository(postgres)
 	ephemeral := redisdb.Ephemeral{Client: redisClient}
@@ -57,7 +61,7 @@ func main() {
 	authHandler := authhandler.NewHandlerWithOAuth(authService, oauthService, cfg)
 	teamHandler := teamhandler.NewTeamHandler(teamservice.NewTeamService(teamrepository.NewPostgresRepository(postgres)))
 	projectHandler := projecthandler.NewProjectHandler(projectservice.NewProjectService(projectrepository.NewPostgresRepository(postgres)))
-	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes)
+	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes, cfg.MediaMaxVideoBytes)
 	if err != nil {
 		log.Fatal(err)
 	}

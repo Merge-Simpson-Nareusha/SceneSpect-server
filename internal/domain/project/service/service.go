@@ -7,6 +7,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/project/model"
 )
 
@@ -36,10 +38,13 @@ func NewProjectService(repository Repository) *ProjectService {
 func (s *ProjectService) Create(ctx context.Context, userID, teamID string, input model.CreateProject) (model.Project, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Description = strings.TrimSpace(input.Description)
+	if input.VideoURL != nil && strings.TrimSpace(*input.VideoURL) == "" {
+		input.VideoURL = nil
+	}
 	if input.Visibility == "" {
 		input.Visibility = model.TeamVisibility
 	}
-	if !validText(input.Name, 1, 100) || !validText(input.Description, 0, 8000) || !validOptionalURL(input.ThumbnailURL) || !validVisibility(input.Visibility) {
+	if !validText(input.Name, 1, 100) || !validText(input.Description, 0, 8000) || !validOptionalURL(input.ThumbnailURL) || !validOptionalVideoURL(input.VideoURL) || !validVisibility(input.Visibility) {
 		return model.Project{}, model.ErrInvalid
 	}
 	return s.repository.Create(ctx, userID, teamID, input)
@@ -151,6 +156,19 @@ func validOptionalURL(value *string) bool {
 	}
 	parsed, err := url.ParseRequestURI(*value)
 	return err == nil && parsed.Host != "" && parsed.User == nil && parsed.Scheme == "https" && len(*value) <= 2048
+}
+
+func validOptionalVideoURL(value *string) bool {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return true
+	}
+	const prefix = "/media/"
+	if !strings.HasPrefix(*value, prefix) || !strings.HasSuffix(*value, ".mp4") || strings.ContainsAny(*value, "?#\\") {
+		return false
+	}
+	filename := strings.TrimPrefix(*value, prefix)
+	_, err := uuid.Parse(strings.TrimSuffix(filename, ".mp4"))
+	return err == nil && len(filename) == len("550e8400-e29b-41d4-a716-446655440000.mp4")
 }
 
 func validVisibility(visibility model.Visibility) bool {
