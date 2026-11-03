@@ -231,13 +231,13 @@ paths:
               properties: { signupSessionId: { type: string } }
       responses:
         '200':
-          description: 인증 코드 발송
+          description: 인증 코드 발송. 개발 환경에서 Discord 발송이 설정된 경우 허용 목록의 이메일만 비공개 테스트 채널로 전달됩니다. 이 임시 방식은 이메일 소유권을 확인하지 않습니다.
           content:
             application/json:
               schema: { type: object }
               example:
                 {
-                  "expiresIn": 600,
+                  "expiresIn": 300,
                   "resendAfter": 60
                 }
         '429':
@@ -247,6 +247,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "요청 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요"}
+        '500':
+          description: 메일 또는 개발용 Discord 채널로 코드를 전달하지 못함
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example: {"error": "서버 오류가 발생했습니다"}
         '400':
           description: 요청 본문 형식이 잘못되었거나 필수 입력값이 누락됨
           content:
