@@ -39,7 +39,7 @@ Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주�
 | 프로젝트 조회·수정·삭제 | GET, PATCH, DELETE | `/api/v1/projects/{projectId}` |
 | 프로젝트 권한·접근 요청 | GET, PUT, DELETE, POST | `/api/v1/projects/{projectId}/members`, `/permissions/{userId}`, `/access-requests` |
 | 프로젝트 삭제 요청·검토 | POST, GET, PATCH | `/api/v1/projects/{projectId}/delete-requests`, `/api/v1/teams/{teamId}/project-delete-requests` |
-| 이미지 업로드·조회 | POST, GET | `/api/v1/media/images`, `/media/{filename}` |
+| 이미지·영상 업로드 및 조회 | POST, GET | `/api/v1/media/images`, `/api/v1/media/videos`, `/media/{filename}` |
 
 세부 요청·응답 형식과 상태 코드는 Swagger UI에서 확인할 수 있습니다.
 
@@ -60,11 +60,11 @@ X 계정에서 이메일 주소를 제공하지 않으면 가입 과정에서 �
 
 Access Token은 짧은 만료 시간을 가지며, Refresh Token 원문 대신 해시를 저장하고 갱신마다 회전합니다. 재사용된 폐기 토큰이 감지되면 해당 토큰 계열을 폐기합니다.
 
-## 이미지 저장
+## 이미지·영상 저장
 
-프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 업로드 응답의 `url`을 프로필 또는 팀·프로젝트 정보에 전달해 연결할 수 있습니다.
+프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 프로젝트 영상은 `POST /api/v1/media/videos`에 MP4 파일을 업로드하고, 응답의 `url`을 팀 프로젝트 생성 요청의 `videoUrl`에 전달합니다. 영상은 메모리에 올리지 않고 파일로 스트리밍 저장하며 재생 시 브라우저 Range 요청을 지원합니다.
 
-Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 기본 업로드 크기 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다.
+Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 90 MiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 90 MiB까지 조정할 수 있습니다. Cloudflare 기본 업로드 한도보다 낮게 설정되어 있으며, 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 업로드 URL은 UUID 기반 공개 미디어 경로이므로 URL을 가진 사용자는 영상을 조회할 수 있습니다.
 
 ## 패키지 구조
 
@@ -73,13 +73,13 @@ cmd/server/                    의존성 조립, 라우터, 서버 생명주기
 cmd/migrate/                   Goose migration 실행
 internal/domain/auth/          이메일 인증, OAuth, 계정·세션 처리
 internal/domain/authorization/ 역할 기반 인가
-internal/domain/media/         이미지 업로드·조회 HTTP 핸들러
+internal/domain/media/         이미지·영상 업로드 및 조회 HTTP 핸들러
 internal/domain/project/       프로젝트·접근 권한·요청 흐름
 internal/domain/team/          팀·멤버·가입 요청 흐름
 internal/docs/                 내장 OpenAPI YAML과 Swagger UI
 internal/global/config/        환경 변수 로드와 검증
 internal/global/database/      PostgreSQL 및 Redis 연결·저장
-internal/global/media/         로컬 이미지 파일 저장
+internal/global/media/         Docker 볼륨 기반 이미지·영상 파일 저장
 internal/global/mailer/        SMTP 및 개발 콘솔 메일 발송
 internal/global/security/      JWT, 비밀번호, 입력 검증
 migrations/                    PostgreSQL 스키마 migration
