@@ -16,7 +16,9 @@ docker compose up --build
 - Swagger UI: `http://localhost:8080/swagger`
 - OpenAPI 문서: `http://localhost:8080/openapi.yaml`
 
-Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주소도 사용할 수 있습니다. Springdoc 호환 OpenAPI JSON은 `/v3/api-docs`, YAML은 `/openapi.yaml`에서 제공됩니다. UI 정적 리소스는 CDN에서 가져오므로 브라우저가 인터넷에 연결되어 있어야 합니다. 개발 모드에서 이메일 인증 코드와 비밀번호 재설정 토큰은 앱 로그에 출력됩니다. `WEB_ORIGIN`은 OAuth 이동에 사용할 기본 origin이고, `CORS_ORIGINS`는 쉼표로 구분한 정확한 허용 origin 목록입니다. 운영에서는 SMTP, `COOKIE_SECURE=true`, HTTPS `WEB_ORIGIN`, `CORS_ORIGINS`, `API_BASE_URL`을 사용해야 합니다.
+Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주소도 사용할 수 있습니다. Springdoc 호환 OpenAPI JSON은 `/v3/api-docs`, YAML은 `/openapi.yaml`에서 제공됩니다. UI 정적 리소스는 CDN에서 가져오므로 브라우저가 인터넷에 연결되어 있어야 합니다. `WEB_ORIGIN`은 OAuth 이동에 사용할 기본 origin이고, `CORS_ORIGINS`는 쉼표로 구분한 정확한 허용 origin 목록입니다. 운영에서는 SMTP, `COOKIE_SECURE=true`, HTTPS `WEB_ORIGIN`, `CORS_ORIGINS`, `API_BASE_URL`을 사용해야 합니다.
+
+개발 중에는 세 환경 변수 `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `DISCORD_SIGNUP_EMAIL_ALLOWLIST`를 모두 설정하면 회원가입 인증 코드만 비공개 Discord 채널로 전달할 수 있습니다. 허용 목록은 쉼표로 구분한 테스트 이메일 주소이며, 목록에 없는 주소는 발송되지 않습니다. 비밀번호 재설정은 기존 발송기를 계속 사용합니다. 이 임시 테스트 경로는 이메일 소유권을 확인하지 않으며 `APP_ENV=development`에서만 허용됩니다. Discord 봇에는 해당 비공개 채널의 `View Channel`과 `Send Messages` 권한만 부여하고, 토큰은 `.env` 같은 비공개 서버 설정에 보관하세요.
 
 ## 주요 API
 
