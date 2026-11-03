@@ -21,12 +21,11 @@ var discordHTTPClient = &http.Client{
 	},
 }
 
-// DiscordSignupVerification은 개발 중 허용된 테스트 계정의 가입 코드를 비공개 채널에 전달합니다.
+// DiscordSignupVerification은 개발 중 모든 가입 코드를 비공개 채널에 전달합니다.
 // 이 임시 경로는 이메일 소유권을 검증하지 않으므로 개발 환경에서만 구성해야 합니다.
 type DiscordSignupVerification struct {
-	botToken     string
-	channelID    string
-	allowedEmail map[string]struct{}
+	botToken  string
+	channelID string
 }
 
 type discordMessage struct {
@@ -38,24 +37,17 @@ type allowedMentions struct {
 	Parse []string `json:"parse"`
 }
 
-// NewDiscordSignupVerification은 테스트 이메일 허용 목록을 복사해 발송기를 만듭니다.
-func NewDiscordSignupVerification(botToken, channelID string, allowlist []string) DiscordSignupVerification {
-	allowed := make(map[string]struct{}, len(allowlist))
-	for _, email := range allowlist {
-		allowed[strings.ToLower(strings.TrimSpace(email))] = struct{}{}
-	}
-	return DiscordSignupVerification{botToken: botToken, channelID: channelID, allowedEmail: allowed}
+// NewDiscordSignupVerification은 지정된 비공개 채널로 가입 코드를 보내는 발송기를 만듭니다.
+func NewDiscordSignupVerification(botToken, channelID string) DiscordSignupVerification {
+	return DiscordSignupVerification{botToken: botToken, channelID: channelID}
 }
 
-// Verification은 허용된 이메일의 인증 코드만 지정된 Discord 채널로 게시합니다.
+// Verification은 형식이 유효한 가입 이메일의 인증 코드를 지정된 Discord 채널로 게시합니다.
 func (s DiscordSignupVerification) Verification(to, code string) error {
 	email := strings.ToLower(strings.TrimSpace(to))
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email || s.botToken == "" || s.channelID == "" {
 		return errors.New("Discord 가입 코드 설정 또는 이메일이 올바르지 않습니다")
-	}
-	if _, ok := s.allowedEmail[email]; !ok {
-		return errors.New("이 이메일은 Discord 개발 인증 허용 목록에 없습니다")
 	}
 	if len(code) != 6 {
 		return errors.New("인증 코드 형식이 올바르지 않습니다")
