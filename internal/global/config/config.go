@@ -23,6 +23,7 @@ type Config struct {
 	BcryptCost                                           int
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, MailFrom string
 	SMTPInsecure                                         bool
+	DiscordBotToken, DiscordChannelID                    string
 	MediaStorageDir                                      string
 	MediaMaxImageBytes                                   int64
 	MediaMaxVideoBytes                                   int64
@@ -59,6 +60,7 @@ func Load() (Config, error) {
 		APIBaseURL:  env("API_BASE_URL", "http://localhost:8080"), MediaStorageDir: env("MEDIA_STORAGE_DIR", "./uploads"),
 		SMTPHost: os.Getenv("SMTP_HOST"), SMTPPort: env("SMTP_PORT", "587"),
 		SMTPUser: os.Getenv("SMTP_USER"), SMTPPassword: os.Getenv("SMTP_PASSWORD"), MailFrom: os.Getenv("MAIL_FROM"),
+		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
 		OAuth: OAuthConfig{
 			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
 			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
@@ -100,6 +102,9 @@ func Load() (Config, error) {
 	if c.DatabaseURL == "" || c.RedisURL == "" || c.SMTPHost == "" || c.MailFrom == "" {
 		return c, errors.New("DATABASE_URL, REDIS_URL, SMTP_HOST and MAIL_FROM are required")
 	}
+	if err = validateDiscordSignupConfig(&c); err != nil {
+		return c, err
+	}
 	if err = validateCORSOrigins(c.CORSOrigins); err != nil {
 		return c, err
 	}
@@ -121,6 +126,28 @@ func Load() (Config, error) {
 		return c, errors.New("production requires secure cookies, HTTPS WEB_ORIGIN, CORS_ORIGINS and API_BASE_URL, and SMTP STARTTLS")
 	}
 	return c, nil
+}
+
+func validateDiscordSignupConfig(c *Config) error {
+	configured := c.DiscordBotToken != "" || c.DiscordChannelID != ""
+	if !configured {
+		return nil
+	}
+	if c.Environment != "development" {
+		return errors.New("Discord signup code delivery is only available when APP_ENV=development")
+	}
+	if c.DiscordBotToken == "" || c.DiscordChannelID == "" {
+		return errors.New("DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID must be configured together")
+	}
+	for _, r := range c.DiscordChannelID {
+		if r < '0' || r > '9' {
+			return errors.New("DISCORD_CHANNEL_ID must contain only digits")
+		}
+	}
+	if strings.ContainsAny(c.DiscordBotToken, " \t\r\n") {
+		return errors.New("DISCORD_BOT_TOKEN must not contain whitespace")
+	}
+	return nil
 }
 
 func validateCORSOrigins(raw string) error {

@@ -49,6 +49,10 @@ func main() {
 	defer redisClient.Close()
 
 	sender := buildMailSender(cfg)
+	if cfg.DiscordBotToken != "" {
+		discordSender := mailer.NewDiscordSignupVerification(cfg.DiscordBotToken, cfg.DiscordChannelID)
+		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: discordSender}
+	}
 	tokenManager := security.TokenManager{Key: cfg.JWTKey, Issuer: cfg.Issuer, Audience: cfg.Audience, TTL: cfg.AccessTTL}
 	authRepository := authrepository.NewPostgresAuthRepository(postgres)
 	ephemeral := redisdb.Ephemeral{Client: redisClient}
