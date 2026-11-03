@@ -7,7 +7,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
@@ -25,7 +24,6 @@ type Config struct {
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, MailFrom string
 	SMTPInsecure                                         bool
 	DiscordBotToken, DiscordChannelID                    string
-	DiscordSignupEmailAllowlist                          []string
 	MediaStorageDir                                      string
 	MediaMaxImageBytes                                   int64
 	MediaMaxVideoBytes                                   int64
@@ -131,16 +129,15 @@ func Load() (Config, error) {
 }
 
 func validateDiscordSignupConfig(c *Config) error {
-	rawAllowlist := strings.TrimSpace(os.Getenv("DISCORD_SIGNUP_EMAIL_ALLOWLIST"))
-	configured := c.DiscordBotToken != "" || c.DiscordChannelID != "" || rawAllowlist != ""
+	configured := c.DiscordBotToken != "" || c.DiscordChannelID != ""
 	if !configured {
 		return nil
 	}
 	if c.Environment != "development" {
 		return errors.New("Discord signup code delivery is only available when APP_ENV=development")
 	}
-	if c.DiscordBotToken == "" || c.DiscordChannelID == "" || rawAllowlist == "" {
-		return errors.New("DISCORD_BOT_TOKEN, DISCORD_CHANNEL_ID and DISCORD_SIGNUP_EMAIL_ALLOWLIST must be configured together")
+	if c.DiscordBotToken == "" || c.DiscordChannelID == "" {
+		return errors.New("DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID must be configured together")
 	}
 	for _, r := range c.DiscordChannelID {
 		if r < '0' || r > '9' {
@@ -149,19 +146,6 @@ func validateDiscordSignupConfig(c *Config) error {
 	}
 	if strings.ContainsAny(c.DiscordBotToken, " \t\r\n") {
 		return errors.New("DISCORD_BOT_TOKEN must not contain whitespace")
-	}
-	seen := make(map[string]struct{})
-	for _, candidate := range strings.Split(rawAllowlist, ",") {
-		email := strings.ToLower(strings.TrimSpace(candidate))
-		address, parseErr := mail.ParseAddress(email)
-		if email == "" || parseErr != nil || address.Address != email || strings.ContainsAny(email, " \t\r\n") {
-			return errors.New("DISCORD_SIGNUP_EMAIL_ALLOWLIST must contain valid comma-separated email addresses")
-		}
-		if _, exists := seen[email]; exists {
-			continue
-		}
-		seen[email] = struct{}{}
-		c.DiscordSignupEmailAllowlist = append(c.DiscordSignupEmailAllowlist, email)
 	}
 	return nil
 }

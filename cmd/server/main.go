@@ -50,7 +50,7 @@ func main() {
 
 	sender := buildMailSender(cfg)
 	if cfg.DiscordBotToken != "" {
-		discordSender := mailer.NewDiscordSignupVerification(cfg.DiscordBotToken, cfg.DiscordChannelID, cfg.DiscordSignupEmailAllowlist)
+		discordSender := mailer.NewDiscordSignupVerification(cfg.DiscordBotToken, cfg.DiscordChannelID)
 		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: discordSender}
 	}
 	tokenManager := security.TokenManager{Key: cfg.JWTKey, Issuer: cfg.Issuer, Audience: cfg.Audience, TTL: cfg.AccessTTL}
