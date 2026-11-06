@@ -83,6 +83,16 @@ type SetCurrentVersion struct {
 	VersionID string `json:"versionId" binding:"required"`
 }
 
+type ChecklistItem struct {
+	ID      string `json:"id" binding:"required"`
+	Label   string `json:"label" binding:"required"`
+	Checked bool   `json:"checked"`
+}
+
+type SaveChecklist struct {
+	Items []ChecklistItem `json:"items" binding:"required"`
+}
+
 type UpdateProject struct {
 	Name         string     `json:"name" binding:"required"`
 	Description  string     `json:"description"`
