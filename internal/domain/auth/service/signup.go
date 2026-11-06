@@ -43,6 +43,43 @@ func (s *AuthService) StartSignup(ctx context.Context, email, requestIP string) 
 	return model.SignupStartResult{SignupSessionID: sessionID, Email: normalized, Nickname: nickname, ExpiresIn: int64(redisdb.SignupTTL.Seconds())}, nil
 }
 
+// UpdateSignupEmail changes the address before it is verified. Redis performs the
+// final stage check atomically and removes any code issued to the previous address.
+func (s *AuthService) UpdateSignupEmail(ctx context.Context, sessionID, email, requestIP string) (model.SignupStartResult, error) {
+	if _, err := uuid.Parse(sessionID); err != nil {
+		return model.SignupStartResult{}, model.ErrInvalid
+	}
+	current, err := s.cache.Signup(ctx, sessionID, "password")
+	if err != nil {
+		return model.SignupStartResult{}, err
+	}
+	normalized, err := security.NormalizeEmail(email)
+	if err != nil {
+		return model.SignupStartResult{}, err
+	}
+	if normalized == current.Email {
+		return model.SignupStartResult{SignupSessionID: sessionID, Email: current.Email, Nickname: current.Nickname, ExpiresIn: int64(redisdb.SignupTTL.Seconds())}, nil
+	}
+	if err = s.cache.Limit(ctx, "signup-email-change", requestIP, 10, time.Hour); err != nil {
+		return model.SignupStartResult{}, err
+	}
+	exists, err := s.repository.EmailExists(ctx, normalized)
+	if err != nil {
+		return model.SignupStartResult{}, err
+	}
+	if exists {
+		return model.SignupStartResult{}, model.ErrConflict
+	}
+	nickname := security.NicknameBase(normalized)
+	if !security.ValidNickname(nickname) {
+		return model.SignupStartResult{}, model.ErrInvalid
+	}
+	if err = s.cache.ChangeSignupEmail(ctx, sessionID, normalized, nickname); err != nil {
+		return model.SignupStartResult{}, err
+	}
+	return model.SignupStartResult{SignupSessionID: sessionID, Email: normalized, Nickname: nickname, ExpiresIn: int64(redisdb.SignupTTL.Seconds())}, nil
+}
+
 // # 가입 비밀번호 설정 기능
 func (s *AuthService) SetSignupPassword(ctx context.Context, sessionID, password, confirmation string) error {
 	if password != confirmation {

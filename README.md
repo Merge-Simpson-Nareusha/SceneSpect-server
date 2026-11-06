@@ -27,7 +27,7 @@ Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주�
 | 기능 | 메서드 | 경로 |
 | --- | --- | --- |
 | 회원가입 약관 조회 및 완료 | GET, POST | `/api/v1/auth/signup/terms` |
-| 이메일 가입·인증 | POST | `/api/v1/auth/signup/start`, `/password`, `/email/send`, `/email/verify` |
+| 이메일 가입·인증 | POST/PATCH | `/api/v1/auth/signup/start`, `/password`, `/email`(PATCH), `/email/send`, `/email/verify` |
 | 로그인·토큰 갱신·로그아웃 | POST | `/api/v1/auth/login`, `/token/refresh`, `/logout` |
 | 비밀번호 재설정·계정 찾기 | POST | `/api/v1/auth/password/forgot`, `/password/reset`, `/account/find` |
 | 내 계정·프로필 조회 | GET | `/api/v1/auth/me` |
