@@ -67,7 +67,7 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, teamID string, 
 	return project, nil
 }
 
-func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort string) ([]model.Project, error) {
+func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort, query string) ([]model.Project, error) {
 	if _, err := r.teamRole(ctx, userID, teamID); err != nil {
 		return nil, err
 	}
@@ -81,7 +81,8 @@ func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort stri
 		FROM projects p JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=$2
 		LEFT JOIN project_permissions pp ON pp.project_id=p.id AND pp.user_id=$2
 		WHERE p.team_id=$1 AND (tm.role IN ('LEADER','DEPUTY') OR pp.access_level IS NOT NULL OR p.visibility='TEAM')
-		ORDER BY `+order, teamID, userID)
+		AND ($3='' OR POSITION(LOWER($3) IN LOWER(p.name))>0)
+		ORDER BY `+order, teamID, userID, query)
 	if err != nil {
 		return nil, err
 	}
