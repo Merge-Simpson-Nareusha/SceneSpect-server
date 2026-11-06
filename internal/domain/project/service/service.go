@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"unicode"
@@ -19,6 +20,9 @@ type Repository interface {
 	Version(context.Context, string, string) (model.ProjectVersion, error)
 	CreateVersion(context.Context, string, string, model.CreateVersion) (model.ProjectVersion, error)
 	SetCurrentVersion(context.Context, string, string, string) error
+	Analysis(context.Context, string, string) (json.RawMessage, error)
+	SaveAnalysis(context.Context, string, string, string, json.RawMessage) error
+	ReviewAnalysisEvent(context.Context, string, string, string, string, string) (json.RawMessage, error)
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -107,6 +111,31 @@ func (s *ProjectService) CreateVersion(ctx context.Context, userID, projectID st
 
 func (s *ProjectService) SetCurrentVersion(ctx context.Context, userID, projectID, versionID string) error {
 	return s.repository.SetCurrentVersion(ctx, userID, projectID, versionID)
+}
+
+func (s *ProjectService) Analysis(ctx context.Context, userID, projectID, versionID string) (json.RawMessage, error) {
+	if _, err := s.repository.Get(ctx, userID, projectID); err != nil {
+		return nil, err
+	}
+	return s.repository.Analysis(ctx, projectID, versionID)
+}
+
+func (s *ProjectService) SaveAnalysis(ctx context.Context, userID, projectID, versionID string, analysis json.RawMessage) error {
+	if err := validateAnalysis(analysis); err != nil {
+		return err
+	}
+	return s.repository.SaveAnalysis(ctx, userID, projectID, versionID, analysis)
+}
+
+func (s *ProjectService) ReviewAnalysisEvent(ctx context.Context, userID, projectID, versionID, eventID, reviewStatus string) (json.RawMessage, error) {
+	reviewStatus = strings.TrimSpace(reviewStatus)
+	if !validText(eventID, 1, 100) {
+		return nil, model.ErrInvalid
+	}
+	if reviewStatus != "pending" && reviewStatus != "confirmed" && reviewStatus != "dismissed" {
+		return nil, model.ErrInvalid
+	}
+	return s.repository.ReviewAnalysisEvent(ctx, userID, projectID, versionID, eventID, reviewStatus)
 }
 
 func (s *ProjectService) Get(ctx context.Context, userID, projectID string) (model.Project, error) {

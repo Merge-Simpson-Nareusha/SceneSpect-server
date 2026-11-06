@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,9 @@ type UseCase interface {
 	Version(context.Context, string, string, string) (model.ProjectVersion, error)
 	CreateVersion(context.Context, string, string, model.CreateVersion) (model.ProjectVersion, error)
 	SetCurrentVersion(context.Context, string, string, string) error
+	Analysis(context.Context, string, string, string) (json.RawMessage, error)
+	SaveAnalysis(context.Context, string, string, string, json.RawMessage) error
+	ReviewAnalysisEvent(context.Context, string, string, string, string, string) (json.RawMessage, error)
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -51,6 +55,9 @@ func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc)
 	projects.POST("/:projectId/versions", h.CreateVersion)
 	projects.GET("/:projectId/versions/:versionId", h.Version)
 	projects.PUT("/:projectId/versions/current", h.SetCurrentVersion)
+	projects.GET("/:projectId/versions/:versionId/analysis", h.GetAnalysis)
+	projects.PUT("/:projectId/versions/:versionId/analysis", h.SaveAnalysis)
+	projects.PATCH("/:projectId/versions/:versionId/analysis/events/:eventId", h.ReviewAnalysisEvent)
 	projects.PATCH("/:projectId", h.Update)
 	projects.DELETE("/:projectId", h.Delete)
 	projects.GET("/:projectId/members", h.Members)
