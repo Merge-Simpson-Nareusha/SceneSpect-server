@@ -154,7 +154,7 @@ func (h *AuthHandler) clearRefreshCookie(c *gin.Context) {
 
 // # 요청 IP 조회 기능
 func requestIP(c *gin.Context) string {
-	return c.Request.RemoteAddr
+	return c.ClientIP()
 }
 
 // # API 오류 상태 코드 결정 기능
