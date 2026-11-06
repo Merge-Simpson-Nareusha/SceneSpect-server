@@ -19,6 +19,8 @@ type Repository interface {
 	Version(context.Context, string, string) (model.ProjectVersion, error)
 	CreateVersion(context.Context, string, string, model.CreateVersion) (model.ProjectVersion, error)
 	SetCurrentVersion(context.Context, string, string, string) error
+	Checklist(context.Context, string, string) ([]model.ChecklistItem, error)
+	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -107,6 +109,30 @@ func (s *ProjectService) CreateVersion(ctx context.Context, userID, projectID st
 
 func (s *ProjectService) SetCurrentVersion(ctx context.Context, userID, projectID, versionID string) error {
 	return s.repository.SetCurrentVersion(ctx, userID, projectID, versionID)
+}
+
+func (s *ProjectService) Checklist(ctx context.Context, userID, projectID, versionID string) ([]model.ChecklistItem, error) {
+	if _, err := s.repository.Get(ctx, userID, projectID); err != nil {
+		return nil, err
+	}
+	return s.repository.Checklist(ctx, projectID, versionID)
+}
+
+func (s *ProjectService) SaveChecklist(ctx context.Context, userID, projectID, versionID string, items []model.ChecklistItem) error {
+	if len(items) > 100 {
+		return model.ErrInvalid
+	}
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		if !validText(item.ID, 1, 100) || !validText(item.Label, 1, 200) {
+			return model.ErrInvalid
+		}
+		if _, exists := seen[item.ID]; exists {
+			return model.ErrInvalid
+		}
+		seen[item.ID] = struct{}{}
+	}
+	return s.repository.SaveChecklist(ctx, userID, projectID, versionID, items)
 }
 
 func (s *ProjectService) Get(ctx context.Context, userID, projectID string) (model.Project, error) {

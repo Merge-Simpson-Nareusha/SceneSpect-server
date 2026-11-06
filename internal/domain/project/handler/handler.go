@@ -18,6 +18,8 @@ type UseCase interface {
 	Version(context.Context, string, string, string) (model.ProjectVersion, error)
 	CreateVersion(context.Context, string, string, model.CreateVersion) (model.ProjectVersion, error)
 	SetCurrentVersion(context.Context, string, string, string) error
+	Checklist(context.Context, string, string, string) ([]model.ChecklistItem, error)
+	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -51,6 +53,8 @@ func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc)
 	projects.POST("/:projectId/versions", h.CreateVersion)
 	projects.GET("/:projectId/versions/:versionId", h.Version)
 	projects.PUT("/:projectId/versions/current", h.SetCurrentVersion)
+	projects.GET("/:projectId/versions/:versionId/checklist", h.GetChecklist)
+	projects.PUT("/:projectId/versions/:versionId/checklist", h.SaveChecklist)
 	projects.PATCH("/:projectId", h.Update)
 	projects.DELETE("/:projectId", h.Delete)
 	projects.GET("/:projectId/members", h.Members)
