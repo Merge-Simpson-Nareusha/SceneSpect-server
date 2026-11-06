@@ -1986,6 +1986,211 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/versions/{versionId}/analysis:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: versionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Projects]
+      summary: 영상 분석 결과 조회
+      description: 아직 저장된 분석 결과가 없으면 404를 반환합니다. AI 분석 서버가 없는 현재는 결과를 자동 생성하지 않습니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: 지정 영상 버전의 분석 결과 JSON
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  analysis: { $ref: '#/components/schemas/AnalysisDocument' }
+              example:
+                analysis:
+                  schema_version: '1.0'
+                  video: { file_name: requirements-gpu.mp4, duration_ms: 16653 }
+                  shots:
+                    - { shot_id: S0002, start_ms: 972, end_ms: 5428 }
+                  events:
+                    - event_id: E0002
+                      shot_id: S0002
+                      label: physical_violence_candidate
+                      start_ms: 972
+                      end_ms: 5428
+                      start_time: '00:00:00.972'
+                      end_time: '00:00:05.428'
+                      visual_score: 1.0
+                      threshold: 0.5
+                      evidence_status: audio_not_run
+                      audio_events: []
+                      transcript: [{ start_ms: 1462, end_ms: 2742, text: '어 시발' }]
+                      review_status: pending
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '404':
+          description: 프로젝트·버전 또는 저장된 분석 결과를 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 정보를 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+    put:
+      tags: [Projects]
+      summary: 영상 분석 결과 저장 또는 교체
+      description: AI 분석 서버에서 생성한 JSON을 전달합니다. 서비스는 직접 추론을 실행하지 않으며 결과 저장 후 분석 상태를 COMPLETED로 표시합니다. 프로젝트 EDITOR 또는 팀장·부팀장 전용입니다.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [analysis]
+              properties:
+                analysis: { $ref: '#/components/schemas/AnalysisDocument' }
+            example:
+              analysis:
+                schema_version: '1.0'
+                video: { file_name: requirements-gpu.mp4, duration_ms: 16653 }
+                shots:
+                  - { shot_id: S0002, start_ms: 972, end_ms: 5428 }
+                events:
+                  - event_id: E0002
+                    shot_id: S0002
+                    label: physical_violence_candidate
+                    start_ms: 972
+                    end_ms: 5428
+                    start_time: '00:00:00.972'
+                    end_time: '00:00:05.428'
+                    visual_score: 1.0
+                    threshold: 0.5
+                    evidence_status: audio_not_run
+                    audio_events: []
+                    transcript: [{ start_ms: 1462, end_ms: 2742, text: '어 시발' }]
+                    review_status: pending
+      responses:
+        '200':
+          description: 저장된 분석 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  analysis: { $ref: '#/components/schemas/AnalysisDocument' }
+              example:
+                analysis:
+                  schema_version: '1.0'
+                  video: { file_name: requirements-gpu.mp4, duration_ms: 16653 }
+                  shots: [{ shot_id: S0002, start_ms: 972, end_ms: 5428 }]
+                  events: [{ event_id: E0002, shot_id: S0002, label: physical_violence_candidate, start_ms: 972, end_ms: 5428, review_status: pending }]
+        '400':
+          description: 분석 JSON 형식, 스키마 버전 또는 시간 구간이 잘못됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "입력값을 확인해 주세요" }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 분석 결과 저장 권한 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "접근 권한이 없습니다" }
+        '404':
+          description: 프로젝트 또는 버전을 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 정보를 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/versions/{versionId}/analysis/events/{eventId}:
+    patch:
+      tags: [Projects]
+      summary: 분석 이벤트 검토 상태 변경
+      description: eventId는 E0002 같은 분석 결과 안의 ID입니다. 프로젝트 EDITOR 또는 팀장·부팀장 전용입니다.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string, maxLength: 100 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisEventReviewInput' }
+            example: { reviewStatus: confirmed }
+      responses:
+        '200':
+          description: 이벤트의 review_status가 반영된 전체 분석 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  analysis: { $ref: '#/components/schemas/AnalysisDocument' }
+              example:
+                analysis:
+                  schema_version: '1.0'
+                  video: { file_name: requirements-gpu.mp4, duration_ms: 16653 }
+                  shots: [{ shot_id: S0002, start_ms: 972, end_ms: 5428 }]
+                  events: [{ event_id: E0002, shot_id: S0002, label: physical_violence_candidate, start_ms: 972, end_ms: 5428, review_status: confirmed }]
+        '400':
+          description: 검토 상태 값이 잘못됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "입력값을 확인해 주세요" }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 분석 이벤트 검토 권한 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "접근 권한이 없습니다" }
+        '404':
+          description: 프로젝트·버전 또는 이벤트를 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 정보를 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
   /api/v1/projects/{projectId}/approval-settings:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -2945,6 +3150,47 @@ components:
       properties:
         videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4$' }
         fileName: { type: string, maxLength: 255, description: 업로드 응답의 fileName입니다. 생략하면 videoUrl의 파일명을 사용합니다. }
+    AnalysisDocument:
+      type: object
+      description: schema_version 1.0 분석 문서. 명시한 필드는 검증하고 추가 AI 필드는 그대로 저장·반환합니다.
+      required: [schema_version, video, shots, events]
+      additionalProperties: true
+      properties:
+        schema_version: { type: string, enum: ['1.0'] }
+        video:
+          type: object
+          required: [file_name, duration_ms]
+          properties:
+            file_name: { type: string, minLength: 1, maxLength: 255 }
+            duration_ms: { type: integer, minimum: 1 }
+        shots:
+          type: array
+          items:
+            type: object
+            required: [shot_id, start_ms, end_ms]
+            properties:
+              shot_id: { type: string }
+              start_ms: { type: integer, minimum: 0 }
+              end_ms: { type: integer, minimum: 1 }
+            additionalProperties: true
+        events:
+          type: array
+          items:
+            type: object
+            required: [event_id, shot_id, label, start_ms, end_ms]
+            properties:
+              event_id: { type: string }
+              shot_id: { type: string }
+              label: { type: string }
+              start_ms: { type: integer, minimum: 0 }
+              end_ms: { type: integer, minimum: 1 }
+              review_status: { type: string, enum: [pending, confirmed, dismissed], default: pending }
+            additionalProperties: true
+    AnalysisEventReviewInput:
+      type: object
+      required: [reviewStatus]
+      properties:
+        reviewStatus: { type: string, enum: [pending, confirmed, dismissed] }
     ChecklistItem:
       type: object
       required: [id, label, checked]
