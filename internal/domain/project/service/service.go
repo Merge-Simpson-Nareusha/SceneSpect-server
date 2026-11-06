@@ -21,6 +21,8 @@ type Repository interface {
 	SetCurrentVersion(context.Context, string, string, string) error
 	Checklist(context.Context, string, string) ([]model.ChecklistItem, error)
 	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
+	ApprovalSettings(context.Context, string, string) (model.ApprovalSettings, error)
+	UpdateApprovalSettings(context.Context, string, string, bool) (model.ApprovalSettings, error)
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -133,6 +135,14 @@ func (s *ProjectService) SaveChecklist(ctx context.Context, userID, projectID, v
 		seen[item.ID] = struct{}{}
 	}
 	return s.repository.SaveChecklist(ctx, userID, projectID, versionID, items)
+}
+
+func (s *ProjectService) ApprovalSettings(ctx context.Context, userID, projectID string) (model.ApprovalSettings, error) {
+	return s.repository.ApprovalSettings(ctx, userID, projectID)
+}
+
+func (s *ProjectService) UpdateApprovalSettings(ctx context.Context, userID, projectID string, required bool) (model.ApprovalSettings, error) {
+	return s.repository.UpdateApprovalSettings(ctx, userID, projectID, required)
 }
 
 func (s *ProjectService) Get(ctx context.Context, userID, projectID string) (model.Project, error) {
