@@ -93,6 +93,16 @@ type SaveChecklist struct {
 	Items []ChecklistItem `json:"items" binding:"required"`
 }
 
+type ApprovalSettings struct {
+	ProjectID               string    `json:"projectId"`
+	VersionApprovalRequired bool      `json:"versionApprovalRequired"`
+	UpdatedAt               time.Time `json:"updatedAt"`
+}
+
+type UpdateApprovalSettings struct {
+	VersionApprovalRequired *bool `json:"versionApprovalRequired" binding:"required"`
+}
+
 type UpdateProject struct {
 	Name         string     `json:"name" binding:"required"`
 	Description  string     `json:"description"`

@@ -1912,6 +1912,107 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/approval-settings:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      summary: 프로젝트 승인 설정 조회
+      description: 프로젝트 설정의 승인 탭에서 사용하는 영상 버전 승인 필요 여부를 조회합니다. 프로젝트 EDITOR 또는 팀장·부팀장 전용입니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: 프로젝트 승인 설정
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings: { $ref: '#/components/schemas/ProjectApprovalSettings' }
+              example:
+                settings:
+                  projectId: 550e8400-e29b-41d4-a716-446655440020
+                  versionApprovalRequired: false
+                  updatedAt: '2026-11-06T09:00:00Z'
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 프로젝트 설정 조회 권한 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "접근 권한이 없습니다" }
+        '404':
+          description: 프로젝트를 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 정보를 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+    patch:
+      tags: [Projects]
+      summary: 프로젝트 승인 설정 변경
+      description: 설정은 프로젝트별로 저장됩니다. 현재 화면 기준으로 영상 버전 승인 필요 여부를 제공합니다.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectApprovalSettingsInput' }
+            example: { versionApprovalRequired: true }
+      responses:
+        '200':
+          description: 저장된 승인 설정
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings: { $ref: '#/components/schemas/ProjectApprovalSettings' }
+              example:
+                settings:
+                  projectId: 550e8400-e29b-41d4-a716-446655440020
+                  versionApprovalRequired: true
+                  updatedAt: '2026-11-06T09:00:00Z'
+        '400':
+          description: 설정 값 누락 또는 잘못된 요청 본문
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "입력값을 확인해 주세요" }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 프로젝트 설정 변경 권한 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "접근 권한이 없습니다" }
+        '404':
+          description: 프로젝트를 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 정보를 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
   /api/v1/projects/{projectId}/members:
     get:
       tags: [Projects]
@@ -2777,3 +2878,15 @@ components:
         id: { type: string, minLength: 1, maxLength: 100, description: 목록 안에서 고유한 항목 ID }
         label: { type: string, minLength: 1, maxLength: 200 }
         checked: { type: boolean }
+    ProjectApprovalSettings:
+      type: object
+      required: [projectId, versionApprovalRequired, updatedAt]
+      properties:
+        projectId: { type: string, format: uuid }
+        versionApprovalRequired: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    ProjectApprovalSettingsInput:
+      type: object
+      required: [versionApprovalRequired]
+      properties:
+        versionApprovalRequired: { type: boolean }
