@@ -57,6 +57,13 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, teamID string, 
 	if _, err = tx.Exec(ctx, `INSERT INTO project_permissions(project_id,user_id,access_level,granted_by) VALUES($1,$2,'EDITOR',$2)`, project.ID, userID); err != nil {
 		return model.Project{}, normalizeError(err)
 	}
+	if input.VideoURL != nil {
+		_, err = tx.Exec(ctx, `INSERT INTO project_versions(id,project_id,version_number,file_name,video_url,is_current,created_by)
+			VALUES(gen_random_uuid(),$1,1,$2,$3,true,$4)`, project.ID, input.VideoFileName, *input.VideoURL, userID)
+		if err != nil {
+			return model.Project{}, normalizeError(err)
+		}
+	}
 	if err = tx.Commit(ctx); err != nil {
 		return model.Project{}, normalizeError(err)
 	}
@@ -96,6 +103,110 @@ func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort, que
 		projects = append(projects, project)
 	}
 	return projects, rows.Err()
+}
+
+func (r *PostgresRepository) Versions(ctx context.Context, projectID string) ([]model.ProjectVersion, error) {
+	rows, err := r.Pool.Query(ctx, `SELECT id,project_id,version_number,file_name,video_url,is_current,analysis_status,created_by,created_at
+		FROM project_versions WHERE project_id=$1 ORDER BY version_number DESC`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	versions := make([]model.ProjectVersion, 0)
+	for rows.Next() {
+		var version model.ProjectVersion
+		if err := rows.Scan(&version.ID, &version.ProjectID, &version.VersionNumber, &version.FileName, &version.VideoURL,
+			&version.IsCurrent, &version.AnalysisStatus, &version.CreatedBy, &version.CreatedAt); err != nil {
+			return nil, err
+		}
+		versions = append(versions, version)
+	}
+	return versions, rows.Err()
+}
+
+func (r *PostgresRepository) Version(ctx context.Context, projectID, versionID string) (model.ProjectVersion, error) {
+	var version model.ProjectVersion
+	err := r.Pool.QueryRow(ctx, `SELECT id,project_id,version_number,file_name,video_url,is_current,analysis_status,created_by,created_at
+		FROM project_versions WHERE project_id=$1 AND id=$2`, projectID, versionID).
+		Scan(&version.ID, &version.ProjectID, &version.VersionNumber, &version.FileName, &version.VideoURL,
+			&version.IsCurrent, &version.AnalysisStatus, &version.CreatedBy, &version.CreatedAt)
+	return version, normalizeError(err)
+}
+
+func (r *PostgresRepository) CreateVersion(ctx context.Context, userID, projectID string, input model.CreateVersion) (model.ProjectVersion, error) {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return model.ProjectVersion{}, err
+	}
+	defer tx.Rollback(ctx)
+	var role, accessLevel string
+	err = tx.QueryRow(ctx, `SELECT tm.role,COALESCE(pp.access_level,'')
+		FROM projects p JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=$2
+		LEFT JOIN project_permissions pp ON pp.project_id=p.id AND pp.user_id=$2
+		WHERE p.id=$1 FOR UPDATE OF p,tm`, projectID, userID).Scan(&role, &accessLevel)
+	if err != nil {
+		return model.ProjectVersion{}, normalizeError(err)
+	}
+	if role != "LEADER" && role != "DEPUTY" && accessLevel != string(model.EditorAccess) {
+		return model.ProjectVersion{}, model.ErrForbidden
+	}
+	var nextVersion int
+	if err = tx.QueryRow(ctx, `SELECT COALESCE(MAX(version_number),0)+1 FROM project_versions WHERE project_id=$1`, projectID).Scan(&nextVersion); err != nil {
+		return model.ProjectVersion{}, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE project_versions SET is_current=false WHERE project_id=$1 AND is_current`, projectID); err != nil {
+		return model.ProjectVersion{}, err
+	}
+	var version model.ProjectVersion
+	err = tx.QueryRow(ctx, `INSERT INTO project_versions(id,project_id,version_number,file_name,video_url,is_current,created_by)
+		VALUES(gen_random_uuid(),$1,$2,$3,$4,true,$5)
+		RETURNING id,project_id,version_number,file_name,video_url,is_current,analysis_status,created_by,created_at`,
+		projectID, nextVersion, input.FileName, input.VideoURL, userID).
+		Scan(&version.ID, &version.ProjectID, &version.VersionNumber, &version.FileName, &version.VideoURL,
+			&version.IsCurrent, &version.AnalysisStatus, &version.CreatedBy, &version.CreatedAt)
+	if err != nil {
+		return model.ProjectVersion{}, normalizeError(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE projects SET video_url=$1,updated_at=now() WHERE id=$2`, input.VideoURL, projectID); err != nil {
+		return model.ProjectVersion{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return model.ProjectVersion{}, normalizeError(err)
+	}
+	return version, nil
+}
+
+func (r *PostgresRepository) SetCurrentVersion(ctx context.Context, userID, projectID, versionID string) error {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var role, accessLevel string
+	err = tx.QueryRow(ctx, `SELECT tm.role,COALESCE(pp.access_level,'')
+		FROM projects p JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=$2
+		LEFT JOIN project_permissions pp ON pp.project_id=p.id AND pp.user_id=$2
+		WHERE p.id=$1 FOR UPDATE OF p,tm`, projectID, userID).Scan(&role, &accessLevel)
+	if err != nil {
+		return normalizeError(err)
+	}
+	if role != "LEADER" && role != "DEPUTY" && accessLevel != string(model.EditorAccess) {
+		return model.ErrForbidden
+	}
+	var videoURL string
+	if err = tx.QueryRow(ctx, `SELECT video_url FROM project_versions WHERE project_id=$1 AND id=$2 FOR UPDATE`, projectID, versionID).Scan(&videoURL); err != nil {
+		return normalizeError(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE project_versions SET is_current=false WHERE project_id=$1 AND is_current`, projectID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE project_versions SET is_current=true,updated_at=now() WHERE project_id=$1 AND id=$2`, projectID, versionID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE projects SET video_url=$1,updated_at=now() WHERE id=$2`, videoURL, projectID); err != nil {
+		return err
+	}
+	return normalizeError(tx.Commit(ctx))
 }
 
 func (r *PostgresRepository) Get(ctx context.Context, userID, projectID string) (model.Project, error) {
