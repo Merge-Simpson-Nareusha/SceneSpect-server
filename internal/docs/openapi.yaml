@@ -2346,7 +2346,6 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "서버 오류가 발생했습니다" }
   /api/v1/projects/{projectId}/members:
-  /api/v1/projects/{projectId}/members:
     get:
       tags: [Projects]
       summary: 프로젝트에 접근할 수 있는 팀원 조회
