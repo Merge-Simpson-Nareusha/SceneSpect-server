@@ -17,9 +17,6 @@ var sixDigitCode = regexp.MustCompile(`^[0-9]{6}$`)
 
 // # 가입 세션 시작 기능
 func (s *AuthService) StartSignup(ctx context.Context, email, requestIP string) (model.SignupStartResult, error) {
-	if err := s.cache.Limit(ctx, "signup-start", requestIP, 10, time.Hour); err != nil {
-		return model.SignupStartResult{}, err
-	}
 	normalized, err := security.NormalizeEmail(email)
 	if err != nil {
 		return model.SignupStartResult{}, err
@@ -30,6 +27,9 @@ func (s *AuthService) StartSignup(ctx context.Context, email, requestIP string) 
 	}
 	if exists {
 		return model.SignupStartResult{}, model.ErrConflict
+	}
+	if err = s.cache.Limit(ctx, "signup-start", requestIP, 10, time.Hour); err != nil {
+		return model.SignupStartResult{}, err
 	}
 
 	nickname := security.NicknameBase(normalized)
