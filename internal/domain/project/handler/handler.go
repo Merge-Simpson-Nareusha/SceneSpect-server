@@ -13,7 +13,7 @@ import (
 
 type UseCase interface {
 	Create(context.Context, string, string, model.CreateProject) (model.Project, error)
-	List(context.Context, string, string, string) ([]model.Project, error)
+	List(context.Context, string, string, string, string) ([]model.Project, error)
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -76,7 +76,7 @@ func (h *ProjectHandler) List(c *gin.Context) {
 		response.Unauthorized(c)
 		return
 	}
-	projects, err := h.service.List(c.Request.Context(), user.ID, c.Param("teamId"), c.Query("sort"))
+	projects, err := h.service.List(c.Request.Context(), user.ID, c.Param("teamId"), c.Query("sort"), c.Query("query"))
 	if err != nil {
 		respondError(c, err)
 		return
