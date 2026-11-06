@@ -14,7 +14,7 @@ import (
 
 type Repository interface {
 	Create(context.Context, string, string, string, model.CreateTeam) (model.Team, error)
-	List(context.Context, string) ([]model.Team, error)
+	List(context.Context, string, string) ([]model.Team, error)
 	Get(context.Context, string, string) (model.Team, error)
 	NameAvailable(context.Context, string, string) (bool, error)
 	Update(context.Context, string, string, model.UpdateTeam) (model.Team, error)
@@ -55,8 +55,12 @@ func (s *TeamService) Create(ctx context.Context, userID, nickname string, input
 	return model.Team{}, model.ErrConflict
 }
 
-func (s *TeamService) List(ctx context.Context, userID string) ([]model.Team, error) {
-	return s.repository.List(ctx, userID)
+func (s *TeamService) List(ctx context.Context, userID, query string) ([]model.Team, error) {
+	query = strings.TrimSpace(query)
+	if !validText(query, 0, 80) {
+		return nil, model.ErrInvalid
+	}
+	return s.repository.List(ctx, userID, query)
 }
 
 func (s *TeamService) Get(ctx context.Context, userID, teamID string) (model.Team, error) {
