@@ -23,6 +23,8 @@ type Repository interface {
 	Analysis(context.Context, string, string) (json.RawMessage, error)
 	SaveAnalysis(context.Context, string, string, string, json.RawMessage) error
 	ReviewAnalysisEvent(context.Context, string, string, string, string, string) (json.RawMessage, error)
+	Checklist(context.Context, string, string) ([]model.ChecklistItem, error)
+	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -136,6 +138,30 @@ func (s *ProjectService) ReviewAnalysisEvent(ctx context.Context, userID, projec
 		return nil, model.ErrInvalid
 	}
 	return s.repository.ReviewAnalysisEvent(ctx, userID, projectID, versionID, eventID, reviewStatus)
+}
+
+func (s *ProjectService) Checklist(ctx context.Context, userID, projectID, versionID string) ([]model.ChecklistItem, error) {
+	if _, err := s.repository.Get(ctx, userID, projectID); err != nil {
+		return nil, err
+	}
+	return s.repository.Checklist(ctx, projectID, versionID)
+}
+
+func (s *ProjectService) SaveChecklist(ctx context.Context, userID, projectID, versionID string, items []model.ChecklistItem) error {
+	if len(items) > 100 {
+		return model.ErrInvalid
+	}
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		if !validText(item.ID, 1, 100) || !validText(item.Label, 1, 200) {
+			return model.ErrInvalid
+		}
+		if _, exists := seen[item.ID]; exists {
+			return model.ErrInvalid
+		}
+		seen[item.ID] = struct{}{}
+	}
+	return s.repository.SaveChecklist(ctx, userID, projectID, versionID, items)
 }
 
 func (s *ProjectService) Get(ctx context.Context, userID, projectID string) (model.Project, error) {

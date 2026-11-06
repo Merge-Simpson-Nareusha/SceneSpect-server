@@ -22,6 +22,8 @@ type UseCase interface {
 	Analysis(context.Context, string, string, string) (json.RawMessage, error)
 	SaveAnalysis(context.Context, string, string, string, json.RawMessage) error
 	ReviewAnalysisEvent(context.Context, string, string, string, string, string) (json.RawMessage, error)
+	Checklist(context.Context, string, string, string) ([]model.ChecklistItem, error)
+	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -58,6 +60,8 @@ func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc)
 	projects.GET("/:projectId/versions/:versionId/analysis", h.GetAnalysis)
 	projects.PUT("/:projectId/versions/:versionId/analysis", h.SaveAnalysis)
 	projects.PATCH("/:projectId/versions/:versionId/analysis/events/:eventId", h.ReviewAnalysisEvent)
+	projects.GET("/:projectId/versions/:versionId/checklist", h.GetChecklist)
+	projects.PUT("/:projectId/versions/:versionId/checklist", h.SaveChecklist)
 	projects.PATCH("/:projectId", h.Update)
 	projects.DELETE("/:projectId", h.Delete)
 	projects.GET("/:projectId/members", h.Members)
