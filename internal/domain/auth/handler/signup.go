@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -15,7 +16,36 @@ func (h *AuthHandler) SignupTerms(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, err)
 		return
 	}
+	for i := range terms {
+		terms[i].Content = termContentAsPlainText(terms[i].Content)
+	}
 	c.JSON(http.StatusOK, gin.H{"terms": terms})
+}
+
+// termContentAsPlainText removes the Markdown syntax used in stored terms so
+// clients that display content as plain text do not expose formatting markers.
+func termContentAsPlainText(content string) string {
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+
+		headingLength := 0
+		for headingLength < len(line) && line[headingLength] == '#' {
+			headingLength++
+		}
+		if headingLength > 0 && headingLength <= 6 && headingLength < len(line) && line[headingLength] == ' ' {
+			line = strings.TrimSpace(line[headingLength+1:])
+		}
+
+		if strings.HasPrefix(line, "- ") {
+			line = "• " + strings.TrimPrefix(line, "- ")
+		}
+		line = strings.ReplaceAll(line, "**", "")
+		line = strings.ReplaceAll(line, "__", "")
+		lines[i] = line
+	}
+
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 // # 가입 시작 요청 처리 기능
