@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -18,6 +19,7 @@ type Config struct {
 	Environment, Address, DatabaseURL, RedisURL          string
 	JWTKey, CodeKey                                      []byte
 	Issuer, Audience, WebOrigin, CORSOrigins, APIBaseURL string
+	TrustedProxies                                       []string
 	AccessTTL, RefreshTTL                                time.Duration
 	CookieSecure                                         bool
 	BcryptCost                                           int
@@ -69,6 +71,9 @@ func Load() (Config, error) {
 		},
 	}
 	var err error
+	if c.TrustedProxies, err = parseTrustedProxies(os.Getenv("TRUSTED_PROXIES")); err != nil {
+		return c, err
+	}
 	if c.JWTKey, err = secret("JWT_SECRET"); err != nil {
 		return c, err
 	}
@@ -126,6 +131,28 @@ func Load() (Config, error) {
 		return c, errors.New("production requires secure cookies, HTTPS WEB_ORIGIN, CORS_ORIGINS and API_BASE_URL, and SMTP STARTTLS")
 	}
 	return c, nil
+}
+
+// # 신뢰 프록시 주소 검증 기능
+func parseTrustedProxies(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+
+	var proxies []string
+	for _, proxy := range strings.Split(raw, ",") {
+		proxy = strings.TrimSpace(proxy)
+		if proxy == "" {
+			return nil, errors.New("TRUSTED_PROXIES must contain only IP addresses or CIDRs")
+		}
+		if net.ParseIP(proxy) == nil {
+			if _, _, err := net.ParseCIDR(proxy); err != nil {
+				return nil, errors.New("TRUSTED_PROXIES must contain only IP addresses or CIDRs")
+			}
+		}
+		proxies = append(proxies, proxy)
+	}
+	return proxies, nil
 }
 
 func validateDiscordSignupConfig(c *Config) error {

@@ -66,7 +66,11 @@ func main() {
 		log.Fatal(err)
 	}
 	mediaHandler := mediahandler.NewHandler(mediaStore)
-	server := newHTTPServer(cfg.Address, newRouter(authHandler, teamHandler, projectHandler, mediaHandler))
+	router := newRouter(authHandler, teamHandler, projectHandler, mediaHandler)
+	if err = router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatal(err)
+	}
+	server := newHTTPServer(cfg.Address, router)
 
 	go serve(server, stop)
 	<-ctx.Done()
