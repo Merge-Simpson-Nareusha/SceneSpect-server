@@ -75,9 +75,6 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, teamID string, 
 }
 
 func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort, query string) ([]model.Project, error) {
-	if _, err := r.teamRole(ctx, userID, teamID); err != nil {
-		return nil, err
-	}
 	order := "p.created_at DESC,p.id"
 	if sort == "name" {
 		order = "lower(p.name),p.id"
@@ -102,7 +99,17 @@ func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort, que
 		}
 		projects = append(projects, project)
 	}
-	return projects, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 목록 쿼리는 team_members와 JOIN하므로 결과가 있으면 팀원임이 이미 보장됩니다.
+	// 결과가 비었을 때만 팀원 여부를 확인해 일반적인 경우의 DB 왕복을 한 번 줄입니다.
+	if len(projects) == 0 {
+		if _, err := r.teamRole(ctx, userID, teamID); err != nil {
+			return nil, err
+		}
+	}
+	return projects, nil
 }
 
 func (r *PostgresRepository) Versions(ctx context.Context, projectID string) ([]model.ProjectVersion, error) {
@@ -229,6 +236,9 @@ func (r *PostgresRepository) Update(ctx context.Context, userID, projectID strin
 	if current.AccessLevel != model.ManagerAccess && current.AccessLevel != model.EditorAccess {
 		return model.Project{}, model.ErrForbidden
 	}
+	if input.Visibility == "" {
+		input.Visibility = current.Visibility
+	}
 	var project model.Project
 	err = r.Pool.QueryRow(ctx, `UPDATE projects p SET name=$1,description=$2,thumbnail_url=$3,visibility=$4,updated_at=now()
 		WHERE p.id=$5 AND EXISTS (
@@ -265,9 +275,8 @@ func (r *PostgresRepository) Delete(ctx context.Context, userID, projectID strin
 }
 
 func (r *PostgresRepository) Members(ctx context.Context, userID, projectID string) ([]model.ProjectMember, error) {
-	if _, err := r.Get(ctx, userID, projectID); err != nil {
-		return nil, err
-	}
+	// 목록 조건은 Get의 접근 조건과 같으므로, 요청자가 결과에 있으면 접근 가능한 것입니다.
+	// 별도 Get 쿼리 없이 한 번의 조회로 권한 확인과 목록 조회를 함께 처리합니다.
 	rows, err := r.Pool.Query(ctx, `SELECT tm.user_id,tm.nickname,COALESCE(u.avatar_url,''),tm.role,
 		CASE WHEN tm.role IN ('LEADER','DEPUTY') THEN 'MANAGER' WHEN pp.access_level IS NOT NULL THEN pp.access_level WHEN p.visibility='TEAM' THEN 'VIEWER' ELSE '' END,pp.granted_at
 		FROM projects p JOIN team_members tm ON tm.team_id=p.team_id JOIN users u ON u.id=tm.user_id
@@ -275,18 +284,26 @@ func (r *PostgresRepository) Members(ctx context.Context, userID, projectID stri
 		WHERE p.id=$1 AND (tm.role IN ('LEADER','DEPUTY') OR pp.access_level IS NOT NULL OR p.visibility='TEAM')
 		ORDER BY CASE tm.role WHEN 'LEADER' THEN 0 WHEN 'DEPUTY' THEN 1 ELSE 2 END,tm.joined_at,tm.user_id`, projectID)
 	if err != nil {
-		return nil, err
+		return nil, normalizeError(err)
 	}
 	defer rows.Close()
 	members := make([]model.ProjectMember, 0)
+	isMember := false
 	for rows.Next() {
 		var member model.ProjectMember
 		if err := rows.Scan(&member.UserID, &member.Nickname, &member.AvatarURL, &member.TeamRole, &member.AccessLevel, &member.GrantedAt); err != nil {
 			return nil, err
 		}
+		isMember = isMember || member.UserID == userID
 		members = append(members, member)
 	}
-	return members, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, normalizeError(err)
+	}
+	if !isMember {
+		return nil, model.ErrNotFound
+	}
+	return members, nil
 }
 
 func (r *PostgresRepository) Grant(ctx context.Context, actorID, projectID, targetID string, level model.AccessLevel) error {

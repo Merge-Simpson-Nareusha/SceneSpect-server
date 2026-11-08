@@ -42,9 +42,10 @@ func (r *PostgresAuthRepository) RotateRefresh(ctx context.Context, raw string, 
 	}
 	defer tx.Rollback(ctx)
 
+	tokenHash := security.TokenHash(raw)
 	var id, userID, familyID, storedHash, role string
 	var expires, revoked *time.Time
-	err = tx.QueryRow(ctx, `SELECT r.id,r.user_id,r.family_id,r.token_hash,r.expires_at,r.revoked_at,u.role FROM refresh_tokens r JOIN users u ON u.id=r.user_id WHERE r.token_hash=$1 FOR UPDATE`, security.TokenHash(raw)).
+	err = tx.QueryRow(ctx, `SELECT r.id,r.user_id,r.family_id,r.token_hash,r.expires_at,r.revoked_at,u.role FROM refresh_tokens r JOIN users u ON u.id=r.user_id WHERE r.token_hash=$1 FOR UPDATE`, tokenHash).
 		Scan(&id, &userID, &familyID, &storedHash, &expires, &revoked, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Tokens{}, model.ErrUnauthorized
@@ -52,7 +53,7 @@ func (r *PostgresAuthRepository) RotateRefresh(ctx context.Context, raw string, 
 	if err != nil {
 		return model.Tokens{}, err
 	}
-	if subtle.ConstantTimeCompare([]byte(storedHash), []byte(security.TokenHash(raw))) != 1 || expires.Before(time.Now()) || revoked != nil {
+	if subtle.ConstantTimeCompare([]byte(storedHash), []byte(tokenHash)) != 1 || expires.Before(time.Now()) || revoked != nil {
 		// 만료되었거나 이미 폐기된 토큰이 제출되면 family 전체를 폐기해
 		// 같은 세션의 다른 Refresh Token도 함께 무효화합니다. 이 거부 경로에서는 폐기 UPDATE를
 		// 보존해야 하므로 일반적인 defer Rollback 전에 명시적으로 커밋합니다.
