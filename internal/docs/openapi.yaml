@@ -2722,7 +2722,7 @@ paths:
     post:
       tags: [Media]
       summary: 프로젝트 초기 영상 업로드
-      description: MP4 파일을 로컬 저장소에 스트리밍 저장합니다. 업로드 응답의 url을 팀 프로젝트 생성 요청의 videoUrl에 전달하세요. 기본 제한은 90 MiB입니다.
+      description: MP4 파일을 로컬 저장소에 스트리밍 저장합니다. 업로드 응답의 url을 팀 프로젝트 생성 요청의 videoUrl에 전달하세요. 기본 업로드 제한은 512 MiB이며 MEDIA_MAX_VIDEO_BYTES 설정으로 낮출 수 있습니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
