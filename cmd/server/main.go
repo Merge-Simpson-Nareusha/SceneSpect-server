@@ -68,6 +68,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	mediaStore.SetVideoUploadRate(cfg.MediaVideoUploadMiBPerSecond << 20)
 	mediaHandler := mediahandler.NewHandler(mediaStore)
 	server := newHTTPServer(cfg.Address, newRouter(authHandler, teamHandler, projectHandler, mediaHandler))
 

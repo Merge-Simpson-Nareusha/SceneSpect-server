@@ -66,7 +66,7 @@ func (h *Handler) Upload(c *gin.Context) {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	imageURL, err := h.store.Save(c.Request.Context(), buffer.Bytes())
+	imageURL, err := h.store.Save(buffer.Bytes())
 	if err != nil {
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 		return
@@ -103,48 +103,30 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 		return
 	}
-	// multipart.Reader는 내부 버퍼가 4KB라서 소켓에서 직접 읽으면 1GB 영상에 read 시스템 콜이
-	// 26만 번 일어납니다. 그 아래에 256KB 버퍼를 두어 소켓은 큰 단위로 읽고, 4KB 단위 읽기는
-	// 메모리 복사로 처리합니다.
+	// 소켓은 256KB 단위로 읽고, 파일 내용은 이 버퍼에서 복사 없이 바로 디스크에 씁니다.
 	bodyReader := videoBodyReaders.Get().(*bufio.Reader)
 	bodyReader.Reset(http.MaxBytesReader(c.Writer, c.Request.Body, maxBody))
 	defer func() {
 		bodyReader.Reset(nil)
 		videoBodyReaders.Put(bodyReader)
 	}()
-	multipartReader := multipart.NewReader(bodyReader, boundary)
-	part, err := multipartReader.NextPart()
+	part, err := readVideoPart(bodyReader, boundary)
 	if err != nil {
-		respondMultipartError(c, err)
+		respondVideoUploadError(c, err)
 		return
 	}
-	if part.FormName() != "file" || part.FileName() == "" {
-		_ = part.Close()
-		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
-		return
-	}
+	// 파트 뒤에 다른 파트가 있거나 본문이 잘리면 WriteTo가 오류를 돌려주고, SaveVideo는 파일을 남기지 않습니다.
 	videoURL, size, err := h.store.SaveVideo(part)
-	closeErr := part.Close()
 	if err != nil {
-		respondVideoStoreError(c, err)
+		respondVideoUploadError(c, err)
 		return
 	}
-	if closeErr != nil {
-		_ = h.store.RemoveURL(videoURL)
-		respondMultipartError(c, closeErr)
-		return
-	}
-	if extraPart, err := multipartReader.NextPart(); err == nil {
-		_ = extraPart.Close()
-		_ = h.store.RemoveURL(videoURL)
-		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
-		return
-	} else if !errors.Is(err, io.EOF) {
-		_ = h.store.RemoveURL(videoURL)
-		respondMultipartError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"url": videoURL, "sizeBytes": size, "contentType": "video/mp4"})
+	c.JSON(http.StatusCreated, gin.H{
+		"url":         videoURL,
+		"fileName":    part.fileName,
+		"sizeBytes":   size,
+		"contentType": "video/mp4",
+	})
 }
 
 var videoBodyReaders = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 256<<10) }}
@@ -248,11 +230,13 @@ func respondMultipartError(c *gin.Context, err error) {
 	response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 }
 
-func respondVideoStoreError(c *gin.Context, err error) {
+func respondVideoUploadError(c *gin.Context, err error) {
+	var maxBytesError *http.MaxBytesError
 	switch {
-	case errors.Is(err, media.ErrVideoTooLarge):
+	case errors.Is(err, media.ErrVideoTooLarge), errors.As(err, &maxBytesError):
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
-	case errors.Is(err, media.ErrInvalidVideo):
+	case errors.Is(err, media.ErrInvalidVideo), errors.Is(err, errMalformedMultipart),
+		errors.Is(err, errNoVideoFilePart), errors.Is(err, io.ErrUnexpectedEOF):
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 	default:
 		response.RespondError(c, http.StatusInternalServerError, err)
