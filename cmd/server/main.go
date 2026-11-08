@@ -72,6 +72,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	mediaStore.SetVideoUploadRate(cfg.MediaVideoUploadMiBPerSecond << 20)
 	mediaHandler := mediahandler.NewHandler(mediaStore)
 	router := newRouter(authHandler, teamHandler, projectHandler, mediaHandler)
 	if err = router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
