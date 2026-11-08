@@ -88,8 +88,8 @@ func Load() (Config, error) {
 	if c.MediaMaxImageBytes, err = strconv.ParseInt(env("MEDIA_MAX_IMAGE_BYTES", "5242880"), 10, 64); err != nil || c.MediaMaxImageBytes < 1024 || c.MediaMaxImageBytes > 20*1024*1024 {
 		return c, errors.New("MEDIA_MAX_IMAGE_BYTES must be between 1024 and 20971520")
 	}
-	if c.MediaMaxVideoBytes, err = strconv.ParseInt(env("MEDIA_MAX_VIDEO_BYTES", "94371840"), 10, 64); err != nil || c.MediaMaxVideoBytes < 1024*1024 || c.MediaMaxVideoBytes > 90*1024*1024 {
-		return c, errors.New("MEDIA_MAX_VIDEO_BYTES must be between 1048576 and 94371840")
+	if c.MediaMaxVideoBytes, err = strconv.ParseInt(env("MEDIA_MAX_VIDEO_BYTES", "536870912"), 10, 64); err != nil || c.MediaMaxVideoBytes < 1024*1024 || c.MediaMaxVideoBytes > 512*1024*1024 {
+		return c, errors.New("MEDIA_MAX_VIDEO_BYTES must be between 1048576 and 536870912")
 	}
 	if c.AccessTTL, err = time.ParseDuration(env("ACCESS_TOKEN_TTL", "15m")); err != nil || c.AccessTTL < time.Minute || c.AccessTTL > 30*time.Minute {
 		return c, errors.New("ACCESS_TOKEN_TTL must be between 1m and 30m")
