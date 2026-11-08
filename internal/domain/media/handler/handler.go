@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -97,12 +99,21 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
-	multipartReader, err := c.Request.MultipartReader()
-	if err != nil {
-		respondMultipartError(c, err)
+	boundary, ok := multipartBoundary(c.Request)
+	if !ok {
+		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 		return
 	}
+	// multipart.Reader는 내부 버퍼가 4KB라서 소켓에서 직접 읽으면 1GB 영상에 read 시스템 콜이
+	// 26만 번 일어납니다. 그 아래에 256KB 버퍼를 두어 소켓은 큰 단위로 읽고, 4KB 단위 읽기는
+	// 메모리 복사로 처리합니다.
+	bodyReader := videoBodyReaders.Get().(*bufio.Reader)
+	bodyReader.Reset(http.MaxBytesReader(c.Writer, c.Request.Body, maxBody))
+	defer func() {
+		bodyReader.Reset(nil)
+		videoBodyReaders.Put(bodyReader)
+	}()
+	multipartReader := multipart.NewReader(bodyReader, boundary)
 	part, err := multipartReader.NextPart()
 	if err != nil {
 		respondMultipartError(c, err)
@@ -140,6 +151,17 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		"sizeBytes":   size,
 		"contentType": "video/mp4",
 	})
+}
+
+var videoBodyReaders = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 256<<10) }}
+
+// multipartBoundary는 http.Request.MultipartReader와 같은 조건으로 multipart/form-data 경계를 꺼냅니다.
+func multipartBoundary(request *http.Request) (string, bool) {
+	mediaType, params, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
+		return "", false
+	}
+	return params["boundary"], true
 }
 
 // nextFilePart는 FormFile과 같이 다른 필드는 건너뛰고 첫 번째 "file" 파일 파트를 반환합니다.
