@@ -142,11 +142,9 @@ func (r *PostgresAuthRepository) CreateUserWithTerms(ctx context.Context, signup
 
 		// 사용자와 모든 현재 약관의 선택 상태를 같은 트랜잭션에서 기록합니다.
 		// 하나라도 저장에 실패하면 회원 행도 rollback되어 동의 없는 계정이 남지 않습니다.
-		for _, term := range terms {
-			if _, err = tx.Exec(ctx, `INSERT INTO user_terms(user_id,term_id,accepted) VALUES($1,$2,$3)`, current.ID, term.ID, accepted[term.ID]); err != nil {
-				_ = tx.Rollback(ctx)
-				return model.User{}, err
-			}
+		if err = insertUserTerms(ctx, tx, current.ID, terms, accepted); err != nil {
+			_ = tx.Rollback(ctx)
+			return model.User{}, err
 		}
 		if err = tx.Commit(ctx); err != nil {
 			if isUniqueViolation(err) {

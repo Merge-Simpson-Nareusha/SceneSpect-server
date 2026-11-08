@@ -1,11 +1,14 @@
 package handler
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -34,23 +37,53 @@ func (h *Handler) Upload(c *gin.Context) {
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
-	file, _, err := c.Request.FormFile("file")
+	// FormFile은 multipart 전체를 메모리(최대 32MB)에 파싱한 뒤 다시 복사해야 하므로,
+	// 스트리밍 리더로 "file" 파트만 한 번에 미리 할당한 버퍼에 읽습니다.
+	multipartReader, err := c.Request.MultipartReader()
 	if err != nil {
-		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+		respondMultipartError(c, err)
 		return
 	}
-	defer file.Close()
-	imageBytes, err := io.ReadAll(io.LimitReader(file, h.store.MaxBytes()+1))
-	if err != nil || int64(len(imageBytes)) > h.store.MaxBytes() {
+	part, err := nextFilePart(multipartReader)
+	if err != nil {
+		respondMultipartError(c, err)
+		return
+	}
+	defer part.Close()
+	// Content-Length(멀티파트 오버헤드 포함)는 파일 크기의 상한이므로 재할당 없이 한 번에 담깁니다.
+	// bytes.MinRead만큼 여유를 둬야 ReadFrom이 마지막 읽기에서 버퍼를 두 배로 키우지 않습니다.
+	// 업로드마다 최대 수 MB를 새로 할당하지 않도록 버퍼를 풀에서 재사용합니다.
+	buffer := uploadBuffers.Get().(*bytes.Buffer)
+	defer h.releaseUploadBuffer(buffer)
+	buffer.Grow(int(min(max(c.Request.ContentLength, 0), h.store.MaxBytes()+1)) + bytes.MinRead)
+	if _, err = buffer.ReadFrom(io.LimitReader(part, h.store.MaxBytes()+1)); err != nil {
+		respondMultipartError(c, err)
+		return
+	}
+	if int64(buffer.Len()) > h.store.MaxBytes() {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	imageURL, err := h.store.Save(imageBytes)
+	imageURL, err := h.store.Save(c.Request.Context(), buffer.Bytes())
 	if err != nil {
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"url": imageURL})
+}
+
+// uploadBuffers는 이미지 업로드 본문 버퍼를 요청 간에 재사용합니다.
+// Store.Save는 입력 슬라이스를 보관하지 않으므로 응답 후 바로 반환해도 안전합니다.
+var uploadBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+// releaseUploadBuffer는 길이를 모르는 요청 등으로 비정상적으로 커진 버퍼는 풀에 남기지 않아
+// 큰 메모리가 계속 붙잡히지 않게 합니다.
+func (h *Handler) releaseUploadBuffer(buffer *bytes.Buffer) {
+	if int64(buffer.Cap()) > 2*(h.store.MaxBytes()+bytes.MinRead) {
+		return
+	}
+	buffer.Reset()
+	uploadBuffers.Put(buffer)
 }
 
 func (h *Handler) UploadVideo(c *gin.Context) {
@@ -66,12 +99,12 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
 	multipartReader, err := c.Request.MultipartReader()
 	if err != nil {
-		respondVideoRequestError(c, err)
+		respondMultipartError(c, err)
 		return
 	}
 	part, err := multipartReader.NextPart()
 	if err != nil {
-		respondVideoRequestError(c, err)
+		respondMultipartError(c, err)
 		return
 	}
 	if part.FormName() != "file" || part.FileName() == "" {
@@ -87,7 +120,7 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 	}
 	if closeErr != nil {
 		_ = h.store.RemoveURL(videoURL)
-		respondVideoRequestError(c, closeErr)
+		respondMultipartError(c, closeErr)
 		return
 	}
 	if extraPart, err := multipartReader.NextPart(); err == nil {
@@ -97,10 +130,24 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		return
 	} else if !errors.Is(err, io.EOF) {
 		_ = h.store.RemoveURL(videoURL)
-		respondVideoRequestError(c, err)
+		respondMultipartError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"url": videoURL, "sizeBytes": size, "contentType": "video/mp4"})
+}
+
+// nextFilePart는 FormFile과 같이 다른 필드는 건너뛰고 첫 번째 "file" 파일 파트를 반환합니다.
+func nextFilePart(reader *multipart.Reader) (*multipart.Part, error) {
+	for {
+		part, err := reader.NextPart()
+		if err != nil {
+			return nil, err
+		}
+		if part.FormName() == "file" && part.FileName() != "" {
+			return part, nil
+		}
+		_ = part.Close()
+	}
 }
 
 func (h *Handler) Serve(c *gin.Context) {
@@ -110,7 +157,15 @@ func (h *Handler) Serve(c *gin.Context) {
 		http.NotFound(c.Writer, c.Request)
 		return
 	}
-	if _, err = os.Stat(path); err != nil {
+	// os.Stat 후 http.ServeFile을 호출하면 open/stat이 중복되므로 파일을 한 번만 열어 재사용합니다.
+	file, err := os.Open(path)
+	if err != nil {
+		http.NotFound(c.Writer, c.Request)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
 		http.NotFound(c.Writer, c.Request)
 		return
 	}
@@ -127,7 +182,22 @@ func (h *Handler) Serve(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "public, max-age=31536000, immutable")
 	c.Header("X-Content-Type-Options", "nosniff")
-	http.ServeFile(c.Writer, c.Request, path)
+	http.ServeContent(sendfileWriter{c.Writer}, c.Request, filename, info.ModTime(), file)
+}
+
+// sendfileWriter는 gin.ResponseWriter에 없는 io.ReaderFrom을 net/http 원본 writer로 연결합니다.
+// gin writer를 그대로 넘기면 ServeContent가 요청마다 32KB 버퍼를 할당해 파일을 사용자 공간으로
+// 복사하지만, ReadFrom을 노출하면 *os.File → TCP 구간에서 커널 sendfile(zero-copy)을 사용합니다.
+type sendfileWriter struct{ gin.ResponseWriter }
+
+func (w sendfileWriter) ReadFrom(source io.Reader) (int64, error) {
+	w.ResponseWriter.WriteHeaderNow()
+	if unwrapper, ok := w.ResponseWriter.(interface{ Unwrap() http.ResponseWriter }); ok {
+		if readerFrom, ok := unwrapper.Unwrap().(io.ReaderFrom); ok {
+			return readerFrom.ReadFrom(source)
+		}
+	}
+	return io.Copy(struct{ io.Writer }{w.ResponseWriter}, source)
 }
 
 func setVideoTransferDeadlines(c *gin.Context, read bool) bool {
@@ -147,7 +217,7 @@ func setVideoTransferDeadlines(c *gin.Context, read bool) bool {
 	return true
 }
 
-func respondVideoRequestError(c *gin.Context, err error) {
+func respondMultipartError(c *gin.Context, err error) {
 	var maxBytesError *http.MaxBytesError
 	if errors.As(err, &maxBytesError) {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
