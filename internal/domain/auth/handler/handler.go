@@ -21,6 +21,7 @@ const refreshCookie = "scenespect_refresh"
 type UseCase interface {
 	Terms(context.Context) ([]model.Term, error)
 	StartSignup(context.Context, string, string) (model.SignupStartResult, error)
+	UpdateSignupEmail(context.Context, string, string, string) (model.SignupStartResult, error)
 	SetSignupPassword(context.Context, string, string, string) error
 	SendSignupCode(context.Context, string, string) (model.VerificationResult, error)
 	VerifySignupCode(context.Context, string, string) error
@@ -154,7 +155,7 @@ func (h *AuthHandler) clearRefreshCookie(c *gin.Context) {
 
 // # 요청 IP 조회 기능
 func requestIP(c *gin.Context) string {
-	return c.Request.RemoteAddr
+	return c.ClientIP()
 }
 
 // # API 오류 상태 코드 결정 기능

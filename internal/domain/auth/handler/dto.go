@@ -12,6 +12,11 @@ type signupStartRequest struct {
 	Email string `json:"email" binding:"required"`
 }
 
+type signupEmailUpdateRequest struct {
+	SignupSessionID string `json:"signupSessionId" binding:"required"`
+	Email           string `json:"email" binding:"required"`
+}
+
 // passwordRequest는 이메일 단계에서 만들어진 가입 세션에 비밀번호를 연결합니다.
 // 두 비밀번호의 일치 여부와 길이 정책은 해시를 만들기 전에 service가 확인합니다.
 type passwordRequest struct {

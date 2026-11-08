@@ -25,6 +25,7 @@ func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.Te
 	authRoutes := api.Group("/auth")
 	authRoutes.GET("/signup/terms", authHandler.SignupTerms)
 	authRoutes.POST("/signup/start", authHandler.SignupStart)
+	authRoutes.PATCH("/signup/email", authHandler.SignupEmailUpdate)
 	authRoutes.POST("/signup/password", authHandler.SignupPassword)
 	authRoutes.POST("/signup/email/send", authHandler.SignupEmailSend)
 	authRoutes.POST("/signup/email/verify", authHandler.SignupEmailVerify)

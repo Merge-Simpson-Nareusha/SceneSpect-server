@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -100,7 +101,12 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		respondVideoRequestError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"url": videoURL, "sizeBytes": size, "contentType": "video/mp4"})
+	c.JSON(http.StatusCreated, gin.H{
+		"url":         videoURL,
+		"fileName":    filepath.Base(part.FileName()),
+		"sizeBytes":   size,
+		"contentType": "video/mp4",
+	})
 }
 
 func (h *Handler) Serve(c *gin.Context) {

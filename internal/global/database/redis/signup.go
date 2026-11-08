@@ -46,6 +46,26 @@ func (e Ephemeral) SetPassword(ctx context.Context, id, hash string) error {
 	return nil
 }
 
+var changeSignupEmail = goredis.NewScript(`
+if redis.call('HGET', KEYS[1], 'stage') ~= 'password' then return 0 end
+if redis.call('HGET', KEYS[1], 'password_hash') == false then return 0 end
+redis.call('DEL', KEYS[2])
+redis.call('HSET', KEYS[1], 'email', ARGV[1], 'nickname', ARGV[2], 'attempts', 0)
+return 1`)
+
+// ChangeSignupEmail updates the address and invalidates the previous address's code
+// in one Redis operation so a concurrent verification cannot validate stale data.
+func (e Ephemeral) ChangeSignupEmail(ctx context.Context, id, email, nickname string) error {
+	n, err := changeSignupEmail.Run(ctx, e.Client, []string{signupKey(id), verifyKey(id)}, email, nickname).Int()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return response.ErrState
+	}
+	return nil
+}
+
 // # 가입 세션 조회 기능
 func (e Ephemeral) Signup(ctx context.Context, id, stage string) (SignupData, error) {
 	values, err := e.Client.HGetAll(ctx, signupKey(id)).Result()

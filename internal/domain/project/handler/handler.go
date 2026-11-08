@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -13,7 +14,18 @@ import (
 
 type UseCase interface {
 	Create(context.Context, string, string, model.CreateProject) (model.Project, error)
-	List(context.Context, string, string, string) ([]model.Project, error)
+	List(context.Context, string, string, string, string) ([]model.Project, error)
+	Versions(context.Context, string, string) ([]model.ProjectVersion, error)
+	Version(context.Context, string, string, string) (model.ProjectVersion, error)
+	CreateVersion(context.Context, string, string, model.CreateVersion) (model.ProjectVersion, error)
+	SetCurrentVersion(context.Context, string, string, string) error
+	Analysis(context.Context, string, string, string) (json.RawMessage, error)
+	SaveAnalysis(context.Context, string, string, string, json.RawMessage) error
+	ReviewAnalysisEvent(context.Context, string, string, string, string, string) (json.RawMessage, error)
+	Checklist(context.Context, string, string, string) ([]model.ChecklistItem, error)
+	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
+	ApprovalSettings(context.Context, string, string) (model.ApprovalSettings, error)
+	UpdateApprovalSettings(context.Context, string, string, bool) (model.ApprovalSettings, error)
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -43,6 +55,17 @@ func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc)
 
 	projects := routes.Group("/projects", auth)
 	projects.GET("/:projectId", h.Get)
+	projects.GET("/:projectId/versions", h.Versions)
+	projects.POST("/:projectId/versions", h.CreateVersion)
+	projects.GET("/:projectId/versions/:versionId", h.Version)
+	projects.PUT("/:projectId/versions/current", h.SetCurrentVersion)
+	projects.GET("/:projectId/versions/:versionId/analysis", h.GetAnalysis)
+	projects.PUT("/:projectId/versions/:versionId/analysis", h.SaveAnalysis)
+	projects.PATCH("/:projectId/versions/:versionId/analysis/events/:eventId", h.ReviewAnalysisEvent)
+	projects.GET("/:projectId/versions/:versionId/checklist", h.GetChecklist)
+	projects.PUT("/:projectId/versions/:versionId/checklist", h.SaveChecklist)
+	projects.GET("/:projectId/approval-settings", h.GetApprovalSettings)
+	projects.PATCH("/:projectId/approval-settings", h.UpdateApprovalSettings)
 	projects.PATCH("/:projectId", h.Update)
 	projects.DELETE("/:projectId", h.Delete)
 	projects.GET("/:projectId/members", h.Members)
@@ -50,6 +73,69 @@ func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc)
 	projects.DELETE("/:projectId/permissions/:userId", h.Revoke)
 	projects.POST("/:projectId/access-requests", h.RequestAccess)
 	projects.POST("/:projectId/delete-requests", h.RequestDeletion)
+}
+
+func (h *ProjectHandler) Versions(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
+	versions, err := h.service.Versions(c.Request.Context(), user.ID, c.Param("projectId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"versions": versions})
+}
+
+func (h *ProjectHandler) Version(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
+	version, err := h.service.Version(c.Request.Context(), user.ID, c.Param("projectId"), c.Param("versionId"))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"version": version})
+}
+
+func (h *ProjectHandler) CreateVersion(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
+	var input model.CreateVersion
+	if !response.BindJSON(c, &input) {
+		return
+	}
+	version, err := h.service.CreateVersion(c.Request.Context(), user.ID, c.Param("projectId"), input)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"version": version})
+}
+
+func (h *ProjectHandler) SetCurrentVersion(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
+	var input model.SetCurrentVersion
+	if !response.BindJSON(c, &input) {
+		return
+	}
+	if err := h.service.SetCurrentVersion(c.Request.Context(), user.ID, c.Param("projectId"), input.VersionID); err != nil {
+		respondError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *ProjectHandler) Create(c *gin.Context) {
@@ -76,7 +162,7 @@ func (h *ProjectHandler) List(c *gin.Context) {
 		response.Unauthorized(c)
 		return
 	}
-	projects, err := h.service.List(c.Request.Context(), user.ID, c.Param("teamId"), c.Query("sort"))
+	projects, err := h.service.List(c.Request.Context(), user.ID, c.Param("teamId"), c.Query("sort"), c.Query("query"))
 	if err != nil {
 		respondError(c, err)
 		return

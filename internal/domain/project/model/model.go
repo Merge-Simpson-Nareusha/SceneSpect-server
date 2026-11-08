@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/response"
@@ -49,12 +50,66 @@ type Project struct {
 	UpdatedAt    time.Time   `json:"updatedAt"`
 }
 
+type AnalysisStatus string
+
+const AnalysisNotConfigured AnalysisStatus = "NOT_CONFIGURED"
+
+type ProjectVersion struct {
+	ID             string         `json:"id"`
+	ProjectID      string         `json:"projectId"`
+	VersionNumber  int            `json:"versionNumber"`
+	FileName       string         `json:"fileName"`
+	VideoURL       string         `json:"videoUrl"`
+	IsCurrent      bool           `json:"isCurrent"`
+	AnalysisStatus AnalysisStatus `json:"analysisStatus"`
+	CreatedBy      string         `json:"createdBy"`
+	CreatedAt      time.Time      `json:"createdAt"`
+}
+
 type CreateProject struct {
-	Name         string     `json:"name" binding:"required"`
-	Description  string     `json:"description"`
-	ThumbnailURL *string    `json:"thumbnailUrl"`
-	VideoURL     *string    `json:"videoUrl"`
-	Visibility   Visibility `json:"visibility"`
+	Name          string     `json:"name" binding:"required"`
+	Description   string     `json:"description"`
+	ThumbnailURL  *string    `json:"thumbnailUrl"`
+	VideoURL      *string    `json:"videoUrl"`
+	VideoFileName string     `json:"videoFileName"`
+	Visibility    Visibility `json:"visibility"`
+}
+
+type CreateVersion struct {
+	VideoURL string `json:"videoUrl" binding:"required"`
+	FileName string `json:"fileName"`
+}
+
+type SetCurrentVersion struct {
+	VersionID string `json:"versionId" binding:"required"`
+}
+
+type SaveAnalysis struct {
+	Analysis json.RawMessage `json:"analysis" binding:"required"`
+}
+
+type ReviewAnalysisEvent struct {
+	ReviewStatus string `json:"reviewStatus" binding:"required"`
+}
+
+type ChecklistItem struct {
+	ID      string `json:"id" binding:"required"`
+	Label   string `json:"label" binding:"required"`
+	Checked bool   `json:"checked"`
+}
+
+type SaveChecklist struct {
+	Items []ChecklistItem `json:"items" binding:"required"`
+}
+
+type ApprovalSettings struct {
+	ProjectID               string    `json:"projectId"`
+	VersionApprovalRequired bool      `json:"versionApprovalRequired"`
+	UpdatedAt               time.Time `json:"updatedAt"`
+}
+
+type UpdateApprovalSettings struct {
+	VersionApprovalRequired *bool `json:"versionApprovalRequired" binding:"required"`
 }
 
 type UpdateProject struct {
