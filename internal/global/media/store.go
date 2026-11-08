@@ -197,15 +197,18 @@ func (s *Store) SaveVideo(input io.Reader) (string, int64, error) {
 	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
 
+	file := &writeBehindFile{file: temporary}
 	writer := videoWriters.Get().(*bufio.Writer)
-	writer.Reset(temporary)
-	// struct로 감싸 bufio.Writer.ReadFrom이 버퍼를 건너뛰고 *os.File에 직접 쓰는 것을 막습니다.
-	written, err := io.Copy(struct{ io.Writer }{writer}, io.LimitReader(input, s.maxVideoBytes+1))
+	writer.Reset(file)
+	// writeBehindFile은 io.ReaderFrom이 아니므로 bufio.Writer.ReadFrom이 입력을 자기 버퍼에 바로
+	// 읽어 들입니다. io.Copy의 32KB 중간 버퍼를 거치는 복사가 한 번 줄어듭니다.
+	written, err := writer.ReadFrom(io.LimitReader(input, s.maxVideoBytes+1))
 	if err == nil {
 		err = writer.Flush()
 	}
 	writer.Reset(nil)
 	videoWriters.Put(writer)
+	file.finish()
 	if err != nil {
 		_ = temporary.Close()
 		return "", 0, err
