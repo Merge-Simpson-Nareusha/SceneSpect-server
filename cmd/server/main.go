@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	authhandler "github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/auth/handler"
 	authrepository "github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/auth/repository"
 	authservice "github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/auth/service"
@@ -28,9 +30,14 @@ import (
 
 // # 인증 서버 시작 기능
 func main() {
+	applyContainerMemoryLimit()
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatal(err)
+	}
+	// gin은 기본이 debug 모드라 개발 외 환경에서는 release 모드로 전환해 디버그 출력과 검사를 끕니다.
+	if cfg.Environment != "development" && os.Getenv(gin.EnvGinMode) == "" {
+		gin.SetMode(gin.ReleaseMode)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
