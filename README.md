@@ -66,7 +66,7 @@ Access Token은 짧은 만료 시간을 가지며, Refresh Token 원문 대신 �
 
 프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 프로젝트 영상은 `POST /api/v1/media/videos`에 MP4 파일을 업로드하고, 응답의 `url`을 팀 프로젝트 생성 요청의 `videoUrl`에 전달합니다. 영상은 메모리에 올리지 않고 파일로 스트리밍 저장하며 재생 시 브라우저 Range 요청을 지원합니다.
 
-Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 2 GiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 2 GiB까지 조정할 수 있습니다. 영상 업로드 전체 저장 속도는 기본 256 MiB/s로 제한되며(1 GiB당 CPU 약 2초, 즉 약 0.5코어) `MEDIA_VIDEO_UPLOAD_MIB_PER_SEC`로 조정하거나 0으로 해제할 수 있습니다. JPEG·PNG 이미지는 다시 인코딩하지 않고 EXIF·XMP·IPTC·텍스트·주석 등 메타데이터와 파일 끝에 덧붙은 데이터만 제거해 원본 화질 그대로 저장합니다(색 프로필은 유지, 애니메이션 PNG는 첫 이미지만 저장). Cloudflare Tunnel을 경유하는 경우 Cloudflare 측 요청 본문 제한이 별도로 적용될 수 있습니다. 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 업로드 URL은 UUID 기반 공개 미디어 경로이므로 URL을 가진 사용자는 영상을 조회할 수 있습니다.
+Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 2 GiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 2 GiB까지 조정할 수 있습니다. 영상 업로드 전체 저장 속도는 기본 1024 MiB/s로 제한되며(1 GiB당 CPU 약 0.6~1.4초, 즉 최대 약 1~1.4코어) `MEDIA_VIDEO_UPLOAD_MIB_PER_SEC`로 조정하거나 0으로 해제할 수 있습니다. JPEG·PNG 이미지는 다시 인코딩하지 않고 EXIF·XMP·IPTC·텍스트·주석 등 메타데이터와 파일 끝에 덧붙은 데이터만 제거해 원본 화질 그대로 저장합니다(색 프로필은 유지, 애니메이션 PNG는 첫 이미지만 저장). Cloudflare Tunnel을 경유하는 경우 Cloudflare 측 요청 본문 제한이 별도로 적용될 수 있습니다. 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 업로드 URL은 UUID 기반 공개 미디어 경로이므로 URL을 가진 사용자는 영상을 조회할 수 있습니다.
 
 ## 패키지 구조
 
