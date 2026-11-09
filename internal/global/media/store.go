@@ -122,43 +122,42 @@ func (s *Store) writeImage(extension string, write func(*os.File) error) (string
 // 입력은 io.WriterTo로 받아 읽기 버퍼에서 파일로 바로 씁니다. io.Reader라면 bufio.NewReader로 감싸
 // 넘길 수 있습니다(bufio.Reader도 io.WriterTo입니다).
 func (s *Store) SaveVideo(input io.WriterTo) (string, int64, error) {
-	temporary, err := os.CreateTemp(s.directory, ".video-*.tmp")
+	temporaryPath := filepath.Join(s.directory, ".video-"+uuid.NewString()+".tmp")
+	temporary, direct, err := openVideoFile(temporaryPath)
 	if err != nil {
 		return "", 0, err
 	}
-	temporaryPath := temporary.Name()
 	defer os.Remove(temporaryPath)
 
-	file := &writeBehindFile{file: temporary}
-	// 입력(영상 multipart 파트)이 자기 읽기 버퍼를 그대로 넘겨주므로 중간 버퍼 없이 파일에 씁니다.
-	var target io.Writer = file
+	var sink videoSink = &writeBehindFile{file: temporary}
+	if direct {
+		sink = &directFile{file: temporary, buffer: directBuffers.Get().(*alignedBuffer)}
+	}
+	// 입력(영상 multipart 파트)이 자기 읽기 버퍼를 그대로 넘겨주므로 중간 버퍼 없이 파일 쪽으로 씁니다.
+	header := &headerRecorder{writer: sink}
+	var target io.Writer = header
 	if s.videoRate != nil {
-		target = rateLimitedWriter{writer: file, limiter: s.videoRate}
+		target = rateLimitedWriter{writer: header, limiter: s.videoRate}
 	}
 	written, err := input.WriteTo(&limitedWriter{writer: target, remaining: s.maxVideoBytes + 1})
 	if errors.Is(err, errWriteLimit) {
 		err = nil
 	}
-	file.finish()
-	if err != nil {
-		_ = temporary.Close()
+	if finishErr := sink.finish(); err == nil {
+		err = finishErr
+	}
+	closeErr := temporary.Close()
+	switch {
+	case err != nil:
 		return "", 0, err
-	}
-	if written == 0 || written < 12 {
-		_ = temporary.Close()
+	case written < int64(len(header.bytes)):
 		return "", 0, ErrInvalidVideo
-	}
-	if written > s.maxVideoBytes {
-		_ = temporary.Close()
+	case written > s.maxVideoBytes:
 		return "", written, ErrVideoTooLarge
-	}
-	var header [12]byte
-	if _, err := temporary.ReadAt(header[:], 0); err != nil || string(header[4:8]) != "ftyp" {
-		_ = temporary.Close()
+	case string(header.bytes[4:8]) != "ftyp":
 		return "", 0, ErrInvalidVideo
-	}
-	if err := temporary.Close(); err != nil {
-		return "", 0, err
+	case closeErr != nil:
+		return "", 0, closeErr
 	}
 
 	filename := uuid.NewString() + ".mp4"
@@ -167,6 +166,26 @@ func (s *Store) SaveVideo(input io.WriterTo) (string, int64, error) {
 		return "", 0, err
 	}
 	return "/media/" + filename, written, nil
+}
+
+// videoSink는 영상 내용을 파일에 쓰고, finish에서 남은 데이터를 마무리합니다.
+type videoSink interface {
+	io.Writer
+	finish() error
+}
+
+// headerRecorder는 처음 12바이트(MP4 ftyp 박스 헤더)를 기억해, 파일을 다시 읽지 않고 형식을 검사합니다.
+type headerRecorder struct {
+	writer io.Writer
+	bytes  [12]byte
+	filled int
+}
+
+func (h *headerRecorder) Write(p []byte) (int, error) {
+	if h.filled < len(h.bytes) {
+		h.filled += copy(h.bytes[h.filled:], p)
+	}
+	return h.writer.Write(p)
 }
 
 var errWriteLimit = errors.New("write limit reached")
