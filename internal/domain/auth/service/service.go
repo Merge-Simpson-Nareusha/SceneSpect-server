@@ -36,6 +36,7 @@ type SignupCache interface {
 	SetPassword(context.Context, string, string) error
 	ChangeSignupEmail(context.Context, string, string, string) error
 	Signup(context.Context, string, string) (redisdb.SignupData, error)
+	UnverifiedSignup(context.Context, string) (redisdb.SignupData, error)
 	DeleteSignup(context.Context, string) error
 	SaveCode(context.Context, string, string, string) error
 	VerifyCode(context.Context, string, string) error

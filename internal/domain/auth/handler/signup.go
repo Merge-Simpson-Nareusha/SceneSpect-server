@@ -67,7 +67,8 @@ func (h *AuthHandler) SignupStart(c *gin.Context) {
 	})
 }
 
-// SignupEmailUpdate changes the address bound to an unfinished password-stage signup.
+// SignupEmailUpdate changes the address of a signup that has not verified its email yet
+// (before or after the password is saved).
 func (h *AuthHandler) SignupEmailUpdate(c *gin.Context) {
 	var request signupEmailUpdateRequest
 	if !response.BindJSON(c, &request) {
