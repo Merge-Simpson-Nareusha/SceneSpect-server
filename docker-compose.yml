@@ -19,6 +19,9 @@ services:
         condition: service_healthy
     mem_limit: 512m
     memswap_limit: 1g
+    # Go가 이 값으로 GOMAXPROCS를 정하고, 영상 업로드 속도 상한(auto)도 코어당 512MiB/s로 계산합니다.
+    # 코어가 많으면 런타임이 스레드를 깨워 나누는 비용이 커져, 2로 제한하자 1GiB당 CPU가 절반으로 줄었습니다.
+    cpus: 2
     healthcheck:
       test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1:8080/healthz"]
       interval: 10s

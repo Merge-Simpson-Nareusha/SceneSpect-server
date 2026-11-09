@@ -2,6 +2,7 @@ package media
 
 import (
 	"io"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -9,10 +10,21 @@ import (
 // # 영상 업로드 서버 전체 속도 제한 기능
 //
 // 영상 업로드는 받은 바이트 수에 거의 비례해 CPU(대부분 커널의 TCP 수신·파일 쓰기)를 씁니다.
-// 1GiB당 약 0.6~1.4 CPU초(O_DIRECT 기준)이므로, 서버 전체 쓰기 속도를 제한하면 업로드가 몰려도 CPU 사용률이
-// 일정 수준을 넘지 않습니다. 읽기를 멈추면 소켓 수신 버퍼(연결당 256KB)가 찬 뒤 TCP 흐름 제어로
+// 1GiB당 약 0.5~1 CPU초이므로, 서버 전체 쓰기 속도를 제한하면 업로드가 몰려도 CPU 사용률이
+// 일정 수준을 넘지 않습니다. 읽기를 멈추면 소켓 수신 버퍼(연결당 512KB)가 찬 뒤 TCP 흐름 제어로
 // 클라이언트가 기다리므로 서버 메모리는 늘지 않습니다.
 // 모든 업로드가 한 버킷을 나눠 쓰고, 예약 순서대로 차례가 돌아가 업로드 간에 공평합니다.
+// videoUploadMiBPerCore는 CPU 코어 하나당 허용하는 영상 업로드 속도입니다. 1GiB당 CPU는 약 0.5초
+// (같은 서버·네트워크 카드 경로)에서 1초(작은 패킷이 오는 경로)이므로, 코어당 512MiB/s면 영상 업로드가
+// 전체 CPU의 약 25~50%를 넘지 않아 나머지 API 요청 몫이 남습니다.
+const videoUploadMiBPerCore = 512
+
+// AutoVideoUploadMiBPerSecond는 사용 가능한 CPU 수에 맞춘 영상 업로드 속도 상한(MiB/s)입니다.
+// runtime.GOMAXPROCS는 컨테이너 CPU 제한(docker의 cpus)이 있으면 그 값을, 없으면 전체 코어 수를 반영합니다.
+func AutoVideoUploadMiBPerSecond() int64 {
+	return int64(runtime.GOMAXPROCS(0)) * videoUploadMiBPerCore
+}
+
 type byteRateLimiter struct {
 	mutex     sync.Mutex
 	perSecond float64

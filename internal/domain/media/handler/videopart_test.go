@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unsafe"
+
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
 )
 
 const testBoundary = "XyZboundary"
@@ -130,4 +133,43 @@ type countingWriter struct {
 func (w *countingWriter) Write(p []byte) (int, error) {
 	w.writes++
 	return w.data.Write(p)
+}
+
+// alignmentRecorder는 WriteTo가 넘기는 조각이 4KB 주소·길이로 정렬됐는지 셉니다.
+type alignmentRecorder struct {
+	content         bytes.Buffer
+	aligned, writes int
+}
+
+func (r *alignmentRecorder) Write(p []byte) (int, error) {
+	r.writes++
+	if len(p)%media.VideoWriteAlignment == 0 && uintptr(unsafe.Pointer(unsafe.SliceData(p)))%media.VideoWriteAlignment == 0 {
+		r.aligned++
+	}
+	return r.content.Write(p)
+}
+
+// 영상 저장소(O_DIRECT)가 읽기 버퍼에서 복사 없이 쓰려면, 첫 조각(헤더 바로 뒤라 정렬되지 않음)과
+// 마지막 조각을 빼고는 주소와 길이가 4KB 단위로 맞아야 합니다.
+func TestVideoPartHandsOverBlockAlignedChunks(t *testing.T) {
+	content := make([]byte, 8<<20+12345)
+	for i := range content {
+		content[i] = byte(i*13 + 1)
+	}
+	body := filePartBody("", string(content), "\r\n")
+	reader := bufio.NewReaderSize(bytes.NewReader(body), 1<<20)
+	part, err := readVideoPart(reader, testBoundary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorder alignmentRecorder
+	if _, err := part.WriteTo(&recorder); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(recorder.content.Bytes(), content) {
+		t.Fatal("content differs")
+	}
+	if recorder.writes < 8 || recorder.aligned < recorder.writes-2 {
+		t.Fatalf("aligned %d of %d writes; want all but the first and last", recorder.aligned, recorder.writes)
+	}
 }
