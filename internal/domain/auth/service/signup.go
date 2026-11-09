@@ -45,11 +45,13 @@ func (s *AuthService) StartSignup(ctx context.Context, email, requestIP string) 
 
 // UpdateSignupEmail changes the address before it is verified. Redis performs the
 // final stage check atomically and removes any code issued to the previous address.
+// 프론트엔드는 비밀번호 저장(POST /signup/password) 전에 이메일을 고칠 수 있으므로 email 단계와
+// password 단계를 모두 허용하고, 인증 완료(verified)·만료 세션은 ErrState(410)로 거부합니다.
 func (s *AuthService) UpdateSignupEmail(ctx context.Context, sessionID, email, requestIP string) (model.SignupStartResult, error) {
 	if _, err := uuid.Parse(sessionID); err != nil {
 		return model.SignupStartResult{}, model.ErrInvalid
 	}
-	current, err := s.cache.Signup(ctx, sessionID, "password")
+	current, err := s.cache.UnverifiedSignup(ctx, sessionID)
 	if err != nil {
 		return model.SignupStartResult{}, err
 	}

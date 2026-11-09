@@ -39,6 +39,8 @@ type signupCacheStub struct {
 	createdName    string
 	savedCodeEmail string
 	savedCodeHash  string
+	changedEmail   string
+	changedName    string
 }
 
 func (c *signupCacheStub) Limit(_ context.Context, bucket, identity string, limit int, window time.Duration) error {
@@ -57,6 +59,20 @@ func (c *signupCacheStub) Signup(_ context.Context, _, stage string) (redisdb.Si
 		return redisdb.SignupData{}, model.ErrState
 	}
 	return c.data, nil
+}
+
+// UnverifiedSignup은 Redis 구현과 같이 email·password 단계만 반환합니다.
+func (c *signupCacheStub) UnverifiedSignup(context.Context, string) (redisdb.SignupData, error) {
+	if c.stage != "email" && c.stage != "password" {
+		return redisdb.SignupData{}, model.ErrState
+	}
+	return c.data, nil
+}
+
+func (c *signupCacheStub) ChangeSignupEmail(_ context.Context, _, email, nickname string) error {
+	c.changedEmail = email
+	c.changedName = nickname
+	return nil
 }
 
 func (c *signupCacheStub) SaveCode(_ context.Context, _, email, hash string) error {
@@ -143,5 +159,45 @@ func TestSendSignupCodeUsesInjectedSenderWithoutDiscordNetworkCall(t *testing.T)
 	}
 	if len(cache.limitCalls) != 2 || cache.limitCalls[0].bucket != "email-send" || cache.limitCalls[1].bucket != "email-send-ip" {
 		t.Fatalf("unexpected send rate limit calls: %+v", cache.limitCalls)
+	}
+}
+
+// 회귀: signup/start 직후(stage=email) 비밀번호 저장 전에 보내는 이메일 수정이 410(ErrState)이 되던 문제.
+func TestUpdateSignupEmailAllowedBeforeAndAfterPassword(t *testing.T) {
+	for _, stage := range []string{"email", "password"} {
+		t.Run(stage, func(t *testing.T) {
+			repository := &signupRepositoryStub{}
+			cache := &signupCacheStub{data: redisdb.SignupData{Email: "old@example.dev", Nickname: "old"}, stage: stage}
+			authService := NewAuthService(repository, cache, nil, security.TokenManager{}, nil, 0, 0)
+
+			result, err := authService.UpdateSignupEmail(context.Background(), "550e8400-e29b-41d4-a716-446655440050", "New-Person@Example.dev", "192.0.2.10")
+			if err != nil {
+				t.Fatalf("UpdateSignupEmail returned error: %v", err)
+			}
+			if result.Email != "new-person@example.dev" || result.Nickname != "new-person" {
+				t.Fatalf("result = %+v", result)
+			}
+			if cache.changedEmail != result.Email || cache.changedName != result.Nickname || repository.email != result.Email {
+				t.Fatalf("changed email=%q nickname=%q, duplicate check=%q", cache.changedEmail, cache.changedName, repository.email)
+			}
+			if len(cache.limitCalls) != 1 || cache.limitCalls[0].bucket != "signup-email-change" {
+				t.Fatalf("unexpected rate limit calls: %+v", cache.limitCalls)
+			}
+		})
+	}
+}
+
+func TestUpdateSignupEmailRejectsVerifiedOrExpiredSession(t *testing.T) {
+	for _, stage := range []string{"verified", ""} {
+		cache := &signupCacheStub{data: redisdb.SignupData{Email: "old@example.dev"}, stage: stage}
+		authService := NewAuthService(&signupRepositoryStub{}, cache, nil, security.TokenManager{}, nil, 0, 0)
+
+		_, err := authService.UpdateSignupEmail(context.Background(), "550e8400-e29b-41d4-a716-446655440050", "new@example.dev", "192.0.2.10")
+		if !errors.Is(err, model.ErrState) {
+			t.Fatalf("stage %q: error = %v, want %v", stage, err, model.ErrState)
+		}
+		if cache.changedEmail != "" {
+			t.Fatalf("stage %q: email changed to %q", stage, cache.changedEmail)
+		}
 	}
 }
