@@ -92,7 +92,7 @@ func Load() (Config, error) {
 	if c.MediaMaxVideoBytes, err = strconv.ParseInt(env("MEDIA_MAX_VIDEO_BYTES", "2147483648"), 10, 64); err != nil || c.MediaMaxVideoBytes < 1024*1024 || c.MediaMaxVideoBytes > 2*1024*1024*1024 {
 		return c, errors.New("MEDIA_MAX_VIDEO_BYTES must be between 1048576 and 2147483648")
 	}
-	if c.MediaVideoUploadMiBPerSecond, err = strconv.ParseInt(env("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC", "256"), 10, 64); err != nil || c.MediaVideoUploadMiBPerSecond < 0 || c.MediaVideoUploadMiBPerSecond > 10240 {
+	if c.MediaVideoUploadMiBPerSecond, err = strconv.ParseInt(env("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC", "1024"), 10, 64); err != nil || c.MediaVideoUploadMiBPerSecond < 0 || c.MediaVideoUploadMiBPerSecond > 10240 {
 		return c, errors.New("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC must be between 0 (unlimited) and 10240")
 	}
 	if c.AccessTTL, err = time.ParseDuration(env("ACCESS_TOKEN_TTL", "15m")); err != nil || c.AccessTTL < time.Minute || c.AccessTTL > 30*time.Minute {
