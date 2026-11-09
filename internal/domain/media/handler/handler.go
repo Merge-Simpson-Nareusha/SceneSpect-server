@@ -20,15 +20,30 @@ import (
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/tcpconn"
 )
 
-type Handler struct{ store *media.Store }
+type Handler struct {
+	store   *media.Store
+	uploads *media.VideoUploads
+}
 
 const videoTransferTimeout = 10 * time.Minute
 
-func NewHandler(store *media.Store) *Handler { return &Handler{store: store} }
+func NewHandler(store *media.Store) *Handler {
+	uploads, err := media.NewVideoUploads(store, media.DefaultVideoChunkBytes)
+	if err != nil {
+		panic(err) // 조각 크기 상수가 4KB 배수가 아닐 때만 실패합니다.
+	}
+	return &Handler{store: store, uploads: uploads}
+}
 
 func (h *Handler) Register(router *gin.Engine, api *gin.RouterGroup, auth gin.HandlerFunc) {
 	api.POST("/media/images", auth, h.Upload)
 	api.POST("/media/videos", auth, h.UploadVideo)
+	// 분할 업로드: 큰 영상을 조각으로 나눠 보내고, 멈추거나 끊긴 조각만 다시 보냅니다(videoupload.go).
+	api.POST("/media/videos/uploads", auth, h.StartVideoUpload)
+	api.GET("/media/videos/uploads/:uploadId", auth, h.VideoUploadStatus)
+	api.PUT("/media/videos/uploads/:uploadId/chunks/:index", auth, h.PutVideoChunk)
+	api.POST("/media/videos/uploads/:uploadId/complete", auth, h.CompleteVideoUpload)
+	api.DELETE("/media/videos/uploads/:uploadId", auth, h.AbortVideoUpload)
 	router.GET("/media/:filename", h.Serve)
 }
 
