@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -34,20 +35,34 @@ func parseTrustedProxies(raw string) ([]string, error) {
 	return proxies, nil
 }
 
-func validateDiscordSignupConfig(c *Config) error {
-	configured := c.DiscordBotToken != "" || c.DiscordChannelID != ""
+func validateDiscordDeliveryConfig(c *Config) error {
+	configured := c.DiscordBotToken != "" || c.DiscordChannelID != "" || c.DiscordPasswordResetChannelID != ""
 	if !configured {
 		return nil
 	}
 	if c.Environment != "development" {
-		return errors.New("Discord signup code delivery is only available when APP_ENV=development")
+		return errors.New("Discord authentication delivery is only available when APP_ENV=development")
 	}
-	if c.DiscordBotToken == "" || c.DiscordChannelID == "" {
-		return errors.New("DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID must be configured together")
+	if c.DiscordBotToken == "" {
+		return errors.New("DISCORD_BOT_TOKEN is required when a Discord channel is configured")
 	}
-	for _, r := range c.DiscordChannelID {
-		if r < '0' || r > '9' {
-			return errors.New("DISCORD_CHANNEL_ID must contain only digits")
+	if c.DiscordChannelID == "" && c.DiscordPasswordResetChannelID == "" {
+		return errors.New("at least one Discord channel ID must be configured")
+	}
+	if c.DiscordPasswordResetChannelID != "" && c.DiscordPasswordResetChannelID == c.DiscordChannelID {
+		return errors.New("DISCORD_PASSWORD_RESET_CHANNEL_ID must be a separate private channel")
+	}
+	for _, channel := range []struct{ name, id string }{
+		{name: "DISCORD_CHANNEL_ID", id: c.DiscordChannelID},
+		{name: "DISCORD_PASSWORD_RESET_CHANNEL_ID", id: c.DiscordPasswordResetChannelID},
+	} {
+		if channel.id == "" {
+			continue
+		}
+		for _, r := range channel.id {
+			if r < '0' || r > '9' {
+				return fmt.Errorf("%s must contain only digits", channel.name)
+			}
 		}
 	}
 	if strings.ContainsAny(c.DiscordBotToken, " \t\r\n") {

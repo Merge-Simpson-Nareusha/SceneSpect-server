@@ -62,26 +62,30 @@ func (s DiscordSignupVerification) Verification(to, code string) error {
 		"[개발용 회원가입 인증]\n이메일: %s\n인증 코드: %s\n만료: 5분\n이 코드는 임시 테스트용이며 이메일 소유권을 확인하지 않습니다.",
 		maskEmail(email), code,
 	)
+	return sendDiscordMessage(s.botToken, s.channelID, content)
+}
+
+func sendDiscordMessage(botToken, channelID, content string) error {
 	body, err := json.Marshal(discordMessage{Content: content, AllowedMentions: allowedMentions{Parse: []string{}}})
 	if err != nil {
-		return errors.New("Discord 인증 메시지를 만들지 못했습니다")
+		return errors.New("Discord 메시지를 만들지 못했습니다")
 	}
 
-	request, err := http.NewRequest(http.MethodPost, fmt.Sprintf(discordMessageEndpoint, s.channelID), bytes.NewReader(body))
+	request, err := http.NewRequest(http.MethodPost, fmt.Sprintf(discordMessageEndpoint, channelID), bytes.NewReader(body))
 	if err != nil {
-		return errors.New("Discord 인증 메시지 요청을 만들지 못했습니다")
+		return errors.New("Discord 메시지 요청을 만들지 못했습니다")
 	}
-	request.Header.Set("Authorization", "Bot "+s.botToken)
+	request.Header.Set("Authorization", "Bot "+botToken)
 	request.Header.Set("Content-Type", "application/json")
 
 	response, err := discordHTTPClient.Do(request)
 	if err != nil {
-		return errors.New("Discord 인증 메시지를 전송하지 못했습니다")
+		return errors.New("Discord 메시지를 전송하지 못했습니다")
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("Discord 인증 메시지 전송 실패 (HTTP %d)", response.StatusCode)
+		return fmt.Errorf("Discord 메시지 전송 실패 (HTTP %d)", response.StatusCode)
 	}
 	return nil
 }
