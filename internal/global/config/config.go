@@ -22,6 +22,7 @@ type Config struct {
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, MailFrom string
 	SMTPInsecure                                         bool
 	DiscordBotToken, DiscordChannelID                    string
+	DiscordPasswordResetChannelID                        string
 	MediaStorageDir                                      string
 	MediaMaxImageBytes                                   int64
 	MediaMaxVideoBytes                                   int64
@@ -59,6 +60,7 @@ func Load() (Config, error) {
 		SMTPHost: os.Getenv("SMTP_HOST"), SMTPPort: env("SMTP_PORT", "587"),
 		SMTPUser: os.Getenv("SMTP_USER"), SMTPPassword: os.Getenv("SMTP_PASSWORD"), MailFrom: os.Getenv("MAIL_FROM"),
 		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
+		DiscordPasswordResetChannelID: os.Getenv("DISCORD_PASSWORD_RESET_CHANNEL_ID"),
 		OAuth: OAuthConfig{
 			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
 			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
@@ -103,7 +105,7 @@ func Load() (Config, error) {
 	if c.DatabaseURL == "" || c.RedisURL == "" || c.SMTPHost == "" || c.MailFrom == "" {
 		return c, errors.New("DATABASE_URL, REDIS_URL, SMTP_HOST and MAIL_FROM are required")
 	}
-	if err = validateDiscordSignupConfig(&c); err != nil {
+	if err = validateDiscordDeliveryConfig(&c); err != nil {
 		return c, err
 	}
 	if err = validateCORSOrigins(c.CORSOrigins); err != nil {

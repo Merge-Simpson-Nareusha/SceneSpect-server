@@ -50,8 +50,19 @@ func main() {
 
 	sender := buildMailSender(cfg)
 	if cfg.DiscordBotToken != "" {
-		discordSender := mailer.NewDiscordSignupVerification(cfg.DiscordBotToken, cfg.DiscordChannelID)
-		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: discordSender}
+		var signupDiscord interface {
+			Verification(to, code string) error
+		}
+		if cfg.DiscordChannelID != "" {
+			signupDiscord = mailer.NewDiscordSignupVerification(cfg.DiscordBotToken, cfg.DiscordChannelID)
+		}
+		var resetDiscord interface {
+			PasswordReset(to, token string) error
+		}
+		if cfg.DiscordPasswordResetChannelID != "" {
+			resetDiscord = mailer.NewDiscordPasswordReset(cfg.DiscordBotToken, cfg.DiscordPasswordResetChannelID)
+		}
+		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: signupDiscord, PasswordResetDiscord: resetDiscord}
 	}
 	tokenManager := security.TokenManager{Key: cfg.JWTKey, Issuer: cfg.Issuer, Audience: cfg.Audience, TTL: cfg.AccessTTL}
 	authRepository := authrepository.NewPostgresAuthRepository(postgres)
