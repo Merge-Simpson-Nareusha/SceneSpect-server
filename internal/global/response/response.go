@@ -37,11 +37,16 @@ const MaxJSONBodyBytes = 1 << 20
 
 // # 요청 JSON 바인딩 기능
 func BindJSON(c *gin.Context, destination any) bool {
-	if c.Request.ContentLength > MaxJSONBodyBytes {
+	return BindJSONWithLimit(c, destination, MaxJSONBodyBytes)
+}
+
+// BindJSONWithLimit는 분석 결과처럼 일반 상한보다 큰 본문을 받는 요청에 씁니다.
+func BindJSONWithLimit(c *gin.Context, destination any, limit int64) bool {
+	if c.Request.ContentLength > limit {
 		RespondError(c, http.StatusRequestEntityTooLarge, ErrInvalid)
 		return false
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxJSONBodyBytes)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	if err := c.ShouldBindJSON(destination); err != nil {
 		status := http.StatusBadRequest
 		var maxBytesError *http.MaxBytesError
