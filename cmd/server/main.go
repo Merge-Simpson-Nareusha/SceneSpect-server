@@ -68,7 +68,7 @@ func main() {
 			PasswordReset(to, token string) error
 		}
 		if cfg.DiscordPasswordResetChannelID != "" {
-			resetDiscord = mailer.NewDiscordPasswordReset(cfg.DiscordBotToken, cfg.DiscordPasswordResetChannelID)
+			resetDiscord = mailer.NewDiscordPasswordReset(cfg.DiscordBotToken, cfg.DiscordPasswordResetChannelID, cfg.PasswordResetPageURL)
 		}
 		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: signupDiscord, PasswordResetDiscord: resetDiscord}
 	}
@@ -108,14 +108,15 @@ func main() {
 // # 이메일 발송기 구성 기능
 func buildMailSender(cfg config.Config) mailer.Sender {
 	if cfg.Environment == "development" && cfg.SMTPHost == "console" {
-		return mailer.Console{Logger: log.Default()}
+		return mailer.Console{Logger: log.Default(), PasswordResetPageURL: cfg.PasswordResetPageURL}
 	}
 	return mailer.SMTP{
-		Host:          cfg.SMTPHost,
-		Port:          cfg.SMTPPort,
-		User:          cfg.SMTPUser,
-		Password:      cfg.SMTPPassword,
-		From:          cfg.MailFrom,
-		AllowInsecure: cfg.SMTPInsecure,
+		Host:                 cfg.SMTPHost,
+		Port:                 cfg.SMTPPort,
+		User:                 cfg.SMTPUser,
+		Password:             cfg.SMTPPassword,
+		From:                 cfg.MailFrom,
+		PasswordResetPageURL: cfg.PasswordResetPageURL,
+		AllowInsecure:        cfg.SMTPInsecure,
 	}
 }
