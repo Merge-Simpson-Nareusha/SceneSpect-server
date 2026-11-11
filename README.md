@@ -18,7 +18,7 @@ docker compose up --build
 
 Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주소도 사용할 수 있습니다. Springdoc 호환 OpenAPI JSON은 `/v3/api-docs`, YAML은 `/openapi.yaml`에서 제공됩니다. UI 정적 리소스는 CDN에서 가져오므로 브라우저가 인터넷에 연결되어 있어야 합니다. `WEB_ORIGIN`은 OAuth 이동에 사용할 기본 origin이고, `CORS_ORIGINS`는 쉼표로 구분한 정확한 허용 origin 목록입니다. 운영에서는 SMTP, `COOKIE_SECURE=true`, HTTPS `WEB_ORIGIN`, `CORS_ORIGINS`, `API_BASE_URL`을 사용해야 합니다.
 
-개발 중에는 `DISCORD_BOT_TOKEN`과 `DISCORD_CHANNEL_ID`를 설정하면 회원가입 인증 코드가 Discord 채널로 전달됩니다. 채널 멤버는 가입 시 입력된 이메일과 인증 코드를 볼 수 있으므로 개발 환경에서만 사용하세요. 이 임시 테스트 경로는 이메일 소유권을 확인하지 않으며 `APP_ENV=development`에서만 허용됩니다. 비밀번호 재설정 토큰도 Discord로 보내려면 `DISCORD_PASSWORD_RESET_CHANNEL_ID`에 **별도의 비공개 개발팀 전용 채널 ID**를 설정하세요. 재설정 토큰은 계정 비밀번호를 변경할 수 있으므로 공개 채널이나 회원가입 코드 채널로 보내지 마세요. 이 값을 비워 두면 기존 SMTP 발송을 사용합니다. 재설정 메시지는 클릭 가능한 URL이 아니라 `/api/v1/auth/password/reset`에 제출하는 기존 토큰을 전달합니다. Discord 봇에는 각 비공개 채널의 `View Channel`과 `Send Messages` 권한만 부여하고, 봇 토큰은 `.env` 같은 비공개 서버 설정에 보관하세요.
+개발 중에는 `DISCORD_BOT_TOKEN`과 `DISCORD_CHANNEL_ID`를 설정하면 회원가입 인증 코드가 Discord 채널로 전달됩니다. 채널 멤버는 가입 시 입력된 이메일과 인증 코드를 볼 수 있으므로 개발 환경에서만 사용하세요. 이 임시 테스트 경로는 이메일 소유권을 확인하지 않으며 `APP_ENV=development`에서만 허용됩니다. 비밀번호 재설정 링크도 Discord로 보내려면 `DISCORD_PASSWORD_RESET_CHANNEL_ID`에 **별도의 비공개 개발팀 전용 채널 ID**를 설정하세요. 재설정 링크는 계정 비밀번호를 변경할 수 있으므로 공개 채널이나 회원가입 코드 채널로 보내지 마세요. 이 값을 비워 두면 기존 SMTP 발송기를 사용합니다. `PASSWORD_RESET_PAGE_URL`은 프론트 재설정 페이지 주소이며 기본값은 `WEB_ORIGIN/password/reset`입니다. 로컬 개발은 `http://localhost:5173/password/reset`, 운영은 실제 HTTPS 프론트 주소를 설정하세요. 링크는 `/password/reset?token=...` 형식이고 토큰은 15분 후 만료됩니다. Discord 봇에는 각 비공개 채널의 `View Channel`과 `Send Messages` 권한만 부여하고, 봇 토큰은 `.env` 같은 비공개 서버 설정에 보관하세요.
 
 ## 주요 API
 

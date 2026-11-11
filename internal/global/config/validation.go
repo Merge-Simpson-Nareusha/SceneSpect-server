@@ -85,6 +85,18 @@ func validateCORSOrigins(raw string) error {
 	return nil
 }
 
+func validatePasswordResetPageURL(raw string, production bool) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		(u.Scheme != "http" && u.Scheme != "https") || u.Path != "/password/reset" {
+		return errors.New("PASSWORD_RESET_PAGE_URL must be an absolute http(s) /password/reset URL without query or fragment")
+	}
+	if production && u.Scheme != "https" {
+		return errors.New("production requires HTTPS PASSWORD_RESET_PAGE_URL")
+	}
+	return nil
+}
+
 func corsOriginsAreHTTPS(raw string) bool {
 	for _, candidate := range strings.Split(raw, ",") {
 		u, err := url.Parse(strings.TrimSpace(candidate))
