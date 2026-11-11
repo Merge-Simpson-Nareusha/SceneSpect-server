@@ -141,6 +141,9 @@ func respondChunkedUploadError(c *gin.Context, err error) {
 		response.RespondError(c, http.StatusConflict, errVideoChunkSuperseded)
 	case errors.Is(err, media.ErrTooManyVideoUploads):
 		response.RespondError(c, http.StatusTooManyRequests, response.ErrRateLimit)
+	case errors.Is(err, media.ErrVideoStorageFull):
+		// 디스크 여유가 모자라 시작하지 않았습니다. 업로드가 끝나 공간이 생기면 다시 시도할 수 있습니다.
+		response.RespondError(c, http.StatusInsufficientStorage, err)
 	case errors.Is(err, os.ErrDeadlineExceeded):
 		response.RespondError(c, http.StatusRequestTimeout, response.ErrInvalid)
 	case errors.Is(err, media.ErrInvalidVideoChunk):

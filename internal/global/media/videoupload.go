@@ -26,6 +26,17 @@ import (
 // 쓰지만, 이 방식은 한 번만 쓰고 완료 때는 이름만 바꿉니다. 조각 위치와 크기가 4KB 배수라 O_DIRECT로
 // 읽기 버퍼에서 바로 디스크로 쓰며, multipart 경계 검색도 없어 단일 요청 업로드보다 CPU를 덜 씁니다.
 //
+// 시작할 때 임시 파일에 영상 크기만큼 디스크 자리를 미리 잡습니다(Linux fallocate). 그러면 조각 쓰기가
+// 파일 끝을 늘리는 쓰기가 아니게 되어, 파일 시스템이 쓰기마다 블록을 새로 할당하고 파일 크기를 기록하는
+// 일을 하지 않습니다. 한 영상의 조각 여러 개를 동시에 쓸 때 특히 차이가 큽니다. 파일 끝을 늘리는 쓰기는
+// 파일 하나에서 한 번에 하나씩만 진행되기 때문입니다. 측정(홈서버 NVMe·ext4, 2코어 컨테이너, 1GB 영상 하나를
+// 조각 4개씩 동시에 보냄): 업로드 0.82~1.48초 → 0.66~0.73초, 업로드당 CPU 1.63~1.81 → 1.26~1.32코어·초.
+// 조각을 하나씩 보내거나 서버 CPU가 한도에 붙은 경우에는 차이가 측정 오차 안이었습니다.
+//
+// 자리를 잡을 수 없거나, 잡고 나면 디스크 여유가 하한(전체의 5%, 최대 10GiB) 밑으로 내려가면 업로드를
+// 시작하지 않습니다. 몇 GB를 받은 뒤 디스크가 차서 실패하는 대신 시작 단계에서 바로 거절하고, 같은
+// 디스크를 쓰는 DB 등 다른 서비스의 공간도 남겨 둡니다.
+//
 // 진행 상태는 이 서버 프로세스 메모리에 있습니다. 서버를 여러 대 띄우면 같은 업로드의 요청이 같은
 // 서버로 가야 하고(sticky), 서버가 재시작되면 진행 중인 업로드는 처음부터 다시 시작해야 합니다.
 var (
@@ -33,6 +44,8 @@ var (
 	ErrVideoUploadIncomplete = errors.New("video upload has missing chunks")
 	ErrInvalidVideoChunk     = errors.New("invalid video chunk")
 	ErrTooManyVideoUploads   = errors.New("too many active video uploads")
+	// ErrVideoStorageFull은 디스크 여유가 모자라 업로드를 시작할 수 없다는 뜻입니다.
+	ErrVideoStorageFull = errors.New("not enough disk space for the video upload")
 	// ErrVideoChunkSuperseded는 같은 조각을 다시 보내는 요청이 와서 이전 요청이 중단됐다는 뜻입니다.
 	ErrVideoChunkSuperseded = errors.New("video chunk upload superseded by a newer attempt")
 )
@@ -51,7 +64,14 @@ const (
 	maxVideoFileNameBytes   = 255
 	videoUploadFilePrefix   = ".upload-"
 	mp4HeaderBytes          = 12
+	// 업로드 자리를 잡은 뒤에도 남겨 둘 디스크 여유입니다. 파일 시스템 전체의 1/minFreeVideoDiskDivisor와
+	// maxMinFreeVideoDiskBytes 중 작은 값입니다.
+	minFreeVideoDiskDivisor  = 20
+	maxMinFreeVideoDiskBytes = 10 << 30
 )
+
+// videoDiskSpace는 테스트에서 디스크 여유를 바꿔 볼 수 있게 diskSpace를 담아 둡니다.
+var videoDiskSpace = diskSpace
 
 // VideoUploads는 진행 중인 분할 업로드를 관리합니다.
 type VideoUploads struct {
@@ -120,7 +140,11 @@ func NewVideoUploads(store *Store, chunkSize int64) (*VideoUploads, error) {
 		uploads:   make(map[string]*videoUpload),
 		owners:    make(map[string]int),
 	}
-	uploads.removeStaleFiles(time.Now())
+	// 재시작 직전까지 쓰던 임시 파일은 아직 최근 파일이라 남습니다. 이 파일들도 자리를 잡아 둔 상태이므로
+	// TTL이 지나면 지우도록 정리 타이머를 바로 돌립니다.
+	if uploads.removeStaleFiles(time.Now()) > 0 {
+		uploads.sweeper = time.AfterFunc(videoUploadSweepPeriod, uploads.sweep)
+	}
 	return uploads, nil
 }
 
@@ -144,13 +168,26 @@ func (u *VideoUploads) Start(owner, fileName string, size int64) (VideoUploadSta
 	u.owners[owner]++
 	u.mutex.Unlock()
 
+	release := func() {
+		u.mutex.Lock()
+		u.releaseOwnerLocked(owner)
+		u.mutex.Unlock()
+	}
+	if !u.hasRoomFor(size) {
+		release()
+		return VideoUploadStatus{}, ErrVideoStorageFull
+	}
 	id := uuid.NewString()
 	path := filepath.Join(u.store.directory, videoUploadFilePrefix+id+".tmp")
 	file, direct, err := openVideoFile(path)
 	if err != nil {
-		u.mutex.Lock()
-		u.releaseOwnerLocked(owner)
-		u.mutex.Unlock()
+		release()
+		return VideoUploadStatus{}, err
+	}
+	if err := reserveVideoSpace(file, size); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		release()
 		return VideoUploadStatus{}, err
 	}
 	upload := &videoUpload{
@@ -167,6 +204,17 @@ func (u *VideoUploads) Start(owner, fileName string, size int64) (VideoUploadSta
 	}
 	u.mutex.Unlock()
 	return u.status(upload), nil
+}
+
+// hasRoomFor는 size바이트를 잡은 뒤에도 디스크 여유가 하한 이상 남는지 확인합니다. 여유를 알 수 없는
+// 환경에서는 확인하지 않습니다(자리 잡기가 실패하면 그때 거절합니다).
+func (u *VideoUploads) hasRoomFor(size int64) bool {
+	available, total, err := videoDiskSpace(u.store.directory)
+	if err != nil {
+		return true
+	}
+	floor := min(total/minFreeVideoDiskDivisor, maxMinFreeVideoDiskBytes)
+	return available >= uint64(size)+floor
 }
 
 // Status는 받지 못한 조각 목록을 돌려줍니다. 끊긴 업로드를 이어 보낼 때 씁니다.
@@ -321,12 +369,15 @@ func (u *VideoUploads) releaseOwnerLocked(owner string) {
 	u.owners[owner]--
 }
 
-// sweep은 오래 멈춘 업로드를 버립니다. 진행 중인 업로드가 있는 동안에만 타이머가 돕니다.
+// sweep은 오래 멈춘 업로드와 주인 없는 오래된 임시 파일을 버립니다. 진행 중인 업로드나 남은 임시 파일이
+// 있는 동안에만 타이머가 돕니다.
 func (u *VideoUploads) sweep() {
-	u.removeIdle(time.Now())
+	now := time.Now()
+	u.removeIdle(now)
+	leftovers := u.removeStaleFiles(now)
 	u.mutex.Lock()
 	u.sweeper = nil
-	if len(u.uploads) > 0 {
+	if len(u.uploads) > 0 || leftovers > 0 {
 		u.sweeper = time.AfterFunc(videoUploadSweepPeriod, u.sweep)
 	}
 	u.mutex.Unlock()
@@ -349,22 +400,32 @@ func (u *VideoUploads) removeIdle(now time.Time) {
 	}
 }
 
-// removeStaleFiles는 이전 실행에서 남은 임시 파일 중 TTL보다 오래된 것을 지웁니다. 진행 상태가 메모리에만
-// 있어 재시작 후에는 이어 받을 수 없습니다. 같은 디렉터리를 쓰는 다른 서버의 진행 중인 파일은 건드리지 않도록
-// 최근에 쓴 파일은 남깁니다.
-func (u *VideoUploads) removeStaleFiles(now time.Time) {
+// removeStaleFiles는 이 서버가 진행 중인 업로드가 아닌 임시 파일(이전 실행에서 남은 것) 중 TTL보다 오래된
+// 것을 지우고, 아직 남은 그런 파일 수를 돌려줍니다. 진행 상태가 메모리에만 있어 재시작 후에는 이어 받을 수
+// 없습니다. 같은 디렉터리를 쓰는 다른 서버의 진행 중인 파일은 건드리지 않도록 최근에 쓴 파일은 남깁니다.
+func (u *VideoUploads) removeStaleFiles(now time.Time) (leftovers int) {
 	entries, err := os.ReadDir(u.store.directory)
 	if err != nil {
-		return
+		return 0
 	}
+	active := map[string]bool{}
+	u.mutex.Lock()
+	for _, upload := range u.uploads {
+		active[filepath.Base(upload.path)] = true
+	}
+	u.mutex.Unlock()
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), videoUploadFilePrefix) || !strings.HasSuffix(entry.Name(), ".tmp") {
+		name := entry.Name()
+		if !strings.HasPrefix(name, videoUploadFilePrefix) || !strings.HasSuffix(name, ".tmp") || active[name] {
 			continue
 		}
 		if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) > u.idleTTL {
-			_ = os.Remove(filepath.Join(u.store.directory, entry.Name()))
+			_ = os.Remove(filepath.Join(u.store.directory, name))
+			continue
 		}
+		leftovers++
 	}
+	return leftovers
 }
 
 func (v *videoUpload) touch() { v.lastActive.Store(time.Now().UnixNano()) }
@@ -390,6 +451,9 @@ func (v *videoUpload) claim(index int) uint64 {
 }
 
 func (v *videoUpload) writeAt(index int, generation uint64, data []byte, offset int64) error {
+	// 슬롯을 먼저 잡아, 슬롯을 기다리는 동안에는 완료·취소나 같은 조각의 재전송을 막지 않습니다.
+	acquireVideoWrite()
+	defer releaseVideoWrite()
 	v.lock.RLock()
 	defer v.lock.RUnlock()
 	chunk := &v.chunks[index]
