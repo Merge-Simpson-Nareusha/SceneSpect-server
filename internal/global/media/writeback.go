@@ -22,7 +22,9 @@ type writeBehindFile struct {
 }
 
 func (w *writeBehindFile) Write(p []byte) (int, error) {
+	acquireVideoWrite()
 	n, err := w.file.Write(p)
+	releaseVideoWrite()
 	w.written += int64(n)
 	if err == nil && w.written-w.started >= writeBehindChunk {
 		w.advance()
@@ -32,7 +34,9 @@ func (w *writeBehindFile) Write(p []byte) (int, error) {
 
 func (w *writeBehindFile) advance() {
 	if w.started > w.dropped {
+		acquireVideoWrite()
 		waitAndDropPageCache(w.file, w.dropped, w.started-w.dropped)
+		releaseVideoWrite()
 		w.dropped = w.started
 	}
 	startWriteback(w.file, w.started, w.written-w.started)
@@ -42,7 +46,9 @@ func (w *writeBehindFile) advance() {
 // finish는 남은 구간의 기록을 마치고 캐시에서 내려, 업로드가 끝난 뒤 메모리가 남지 않게 합니다.
 func (w *writeBehindFile) finish() error {
 	if w.written > w.dropped {
+		acquireVideoWrite()
 		waitAndDropPageCache(w.file, w.dropped, w.written-w.dropped)
+		releaseVideoWrite()
 		w.started, w.dropped = w.written, w.written
 	}
 	return nil

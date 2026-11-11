@@ -46,7 +46,9 @@ func (d *directFile) Write(p []byte) (int, error) {
 				return 0, err
 			}
 		}
+		acquireVideoWrite()
 		n, err := d.file.Write(p[:direct])
+		releaseVideoWrite()
 		d.flushed += int64(n)
 		if err != nil {
 			return n, err
@@ -71,7 +73,9 @@ func (d *directFile) Write(p []byte) (int, error) {
 
 // writeBuffered는 정렬 버퍼의 앞 size바이트를 쓰고, 버퍼를 비웠으면 공용 풀에 돌려줍니다.
 func (d *directFile) writeBuffered(size int) error {
+	acquireVideoWrite()
 	_, err := d.file.Write(d.buffer.bytes[:size])
+	releaseVideoWrite()
 	d.flushed += int64(size)
 	d.used = 0
 	d.release()
