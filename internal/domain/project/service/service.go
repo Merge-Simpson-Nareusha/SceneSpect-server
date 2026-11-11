@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"strings"
 	"unicode"
@@ -20,9 +19,12 @@ type Repository interface {
 	Version(context.Context, string, string) (model.ProjectVersion, error)
 	CreateVersion(context.Context, string, string, model.CreateVersion) (model.ProjectVersion, error)
 	SetCurrentVersion(context.Context, string, string, string) error
-	Analysis(context.Context, string, string) (json.RawMessage, error)
-	SaveAnalysis(context.Context, string, string, string, json.RawMessage) error
-	ReviewAnalysisEvent(context.Context, string, string, string, string, string) (json.RawMessage, error)
+	CurrentAnalysis(context.Context, string, string) (model.AnalysisResult, error)
+	AnalysisByID(context.Context, string, string) (model.AnalysisResult, error)
+	AnalysisHistory(context.Context, string, string) ([]model.AnalysisOverview, error)
+	SaveAnalysis(context.Context, string, string, string, model.NewAnalysis) (model.AnalysisResult, error)
+	ReviewAnalysisEvent(context.Context, string, string, string, model.AnalysisEventRef, string, *string) (model.AnalysisEvent, error)
+	AnalysisReviews(context.Context, string, model.AnalysisReviewQuery) ([]model.AnalysisReview, error)
 	Checklist(context.Context, string, string) ([]model.ChecklistItem, error)
 	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
 	ApprovalSettings(context.Context, string, string) (model.ApprovalSettings, error)
@@ -115,31 +117,6 @@ func (s *ProjectService) CreateVersion(ctx context.Context, userID, projectID st
 
 func (s *ProjectService) SetCurrentVersion(ctx context.Context, userID, projectID, versionID string) error {
 	return s.repository.SetCurrentVersion(ctx, userID, projectID, versionID)
-}
-
-func (s *ProjectService) Analysis(ctx context.Context, userID, projectID, versionID string) (json.RawMessage, error) {
-	if _, err := s.repository.Get(ctx, userID, projectID); err != nil {
-		return nil, err
-	}
-	return s.repository.Analysis(ctx, projectID, versionID)
-}
-
-func (s *ProjectService) SaveAnalysis(ctx context.Context, userID, projectID, versionID string, analysis json.RawMessage) error {
-	if err := validateAnalysis(analysis); err != nil {
-		return err
-	}
-	return s.repository.SaveAnalysis(ctx, userID, projectID, versionID, analysis)
-}
-
-func (s *ProjectService) ReviewAnalysisEvent(ctx context.Context, userID, projectID, versionID, eventID, reviewStatus string) (json.RawMessage, error) {
-	reviewStatus = strings.TrimSpace(reviewStatus)
-	if !validText(eventID, 1, 100) {
-		return nil, model.ErrInvalid
-	}
-	if reviewStatus != "pending" && reviewStatus != "confirmed" && reviewStatus != "dismissed" {
-		return nil, model.ErrInvalid
-	}
-	return s.repository.ReviewAnalysisEvent(ctx, userID, projectID, versionID, eventID, reviewStatus)
 }
 
 func (s *ProjectService) Checklist(ctx context.Context, userID, projectID, versionID string) ([]model.ChecklistItem, error) {

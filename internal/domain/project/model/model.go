@@ -1,7 +1,6 @@
 package model
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/response"
@@ -82,14 +81,6 @@ type CreateVersion struct {
 
 type SetCurrentVersion struct {
 	VersionID string `json:"versionId" binding:"required"`
-}
-
-type SaveAnalysis struct {
-	Analysis json.RawMessage `json:"analysis" binding:"required"`
-}
-
-type ReviewAnalysisEvent struct {
-	ReviewStatus string `json:"reviewStatus" binding:"required"`
 }
 
 type ChecklistItem struct {
