@@ -1490,7 +1490,7 @@ paths:
                       "name": "SceneSpect API 개선",
                       "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                       "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
-                      "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
+                      "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                       "visibility": "TEAM",
                       "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                       "accessLevel": "MANAGER",
@@ -1528,7 +1528,7 @@ paths:
               name: "SceneSpect API 개선"
               description: "프로젝트 초기 영상을 연결합니다."
               thumbnailUrl: "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg"
-              videoUrl: "/media/550e8400-e29b-41d4-a716-446655440022.mp4"
+              videoUrl: "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&subject=550e8400-e29b-41d4-a716-446655440000"
               visibility: "TEAM"
       responses:
         '201':
@@ -1544,7 +1544,7 @@ paths:
                     "name": "SceneSpect API 개선",
                     "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
-                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
+                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "visibility": "TEAM",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
@@ -1601,7 +1601,7 @@ paths:
                     "name": "SceneSpect API 개선",
                     "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
-                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
+                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "visibility": "TEAM",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
@@ -1646,7 +1646,7 @@ paths:
                     "name": "SceneSpect API 개선",
                     "description": "API 응답과 문서를 정리하는 프로젝트입니다.",
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
-                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4",
+                    "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "visibility": "TEAM",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
@@ -1733,7 +1733,7 @@ paths:
                     projectId: 550e8400-e29b-41d4-a716-446655440020
                     versionNumber: 2
                     fileName: requirements-gpu.mp4
-                    videoUrl: /media/550e8400-e29b-41d4-a716-446655440032.mp4
+                    videoUrl: "/media/550e8400-e29b-41d4-a716-446655440032.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                     isCurrent: true
                     analysisStatus: NOT_CONFIGURED
                     createdBy: 550e8400-e29b-41d4-a716-446655440000
@@ -1742,7 +1742,7 @@ paths:
                     projectId: 550e8400-e29b-41d4-a716-446655440020
                     versionNumber: 1
                     fileName: initial.mp4
-                    videoUrl: /media/550e8400-e29b-41d4-a716-446655440033.mp4
+                    videoUrl: "/media/550e8400-e29b-41d4-a716-446655440033.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                     isCurrent: false
                     analysisStatus: NOT_CONFIGURED
                     createdBy: 550e8400-e29b-41d4-a716-446655440000
@@ -1768,7 +1768,7 @@ paths:
     post:
       tags: [Projects]
       summary: 새 영상 버전 등록
-      description: 먼저 POST /api/v1/media/videos에 영상을 업로드한 뒤 반환된 url과 fileName을 전달합니다. 팀장·부팀장 또는 프로젝트 EDITOR만 등록할 수 있습니다.
+      description: 먼저 POST /api/v1/media/videos에 영상을 업로드한 뒤 반환된 url과 fileName을 전달합니다. 업로드 URL은 요청한 사용자에게 귀속되고 1시간 후 만료됩니다. 팀장·부팀장 또는 프로젝트 EDITOR만 등록할 수 있습니다.
       security: [{ BearerAuth: [] }]
       parameters:
         - $ref: '#/components/parameters/ProjectId'
@@ -1778,7 +1778,7 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/ProjectVersionInput' }
             example:
-              videoUrl: /media/550e8400-e29b-41d4-a716-446655440032.mp4
+              videoUrl: "/media/550e8400-e29b-41d4-a716-446655440032.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&subject=550e8400-e29b-41d4-a716-446655440000"
               fileName: requirements-gpu.mp4
       responses:
         '201':
@@ -1795,7 +1795,7 @@ paths:
                   projectId: 550e8400-e29b-41d4-a716-446655440020
                   versionNumber: 2
                   fileName: requirements-gpu.mp4
-                  videoUrl: /media/550e8400-e29b-41d4-a716-446655440032.mp4
+                  videoUrl: "/media/550e8400-e29b-41d4-a716-446655440032.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                   isCurrent: true
                   analysisStatus: NOT_CONFIGURED
                   createdBy: 550e8400-e29b-41d4-a716-446655440000
@@ -1856,7 +1856,7 @@ paths:
                   projectId: 550e8400-e29b-41d4-a716-446655440020
                   versionNumber: 2
                   fileName: requirements-gpu.mp4
-                  videoUrl: /media/550e8400-e29b-41d4-a716-446655440032.mp4
+                  videoUrl: "/media/550e8400-e29b-41d4-a716-446655440032.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                   isCurrent: true
                   analysisStatus: NOT_CONFIGURED
                   createdBy: 550e8400-e29b-41d4-a716-446655440000
@@ -2721,8 +2721,8 @@ paths:
   /api/v1/media/videos:
     post:
       tags: [Media]
-      summary: 프로젝트 초기 영상 업로드
-      description: MP4 파일을 로컬 저장소에 스트리밍 저장합니다. 업로드 응답의 url을 팀 프로젝트 생성 요청의 videoUrl에 전달하세요. 기본 제한은 90 MiB입니다.
+      summary: 프로젝트 영상 업로드
+      description: MP4 파일을 로컬 저장소에 스트리밍 저장합니다. 응답 url은 업로드한 사용자에게 귀속되며 프로젝트 생성·버전 등록 시 그대로 전달합니다. 등록 후 프로젝트 API가 응답하는 재생 URL은 1시간 후 만료되고, 접근 권한이 확인된 사용자만 새 URL을 받을 수 있습니다. 업로드 응답 URL 자체는 전달받은 사람도 만료 전 재생할 수 있습니다. 기본 제한은 90 MiB입니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -2744,11 +2744,11 @@ paths:
                 type: object
                 required: [url, fileName, sizeBytes, contentType]
                 properties:
-                  url: { type: string, example: "/media/550e8400-e29b-41d4-a716-446655440022.mp4" }
+                  url: { type: string, example: "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&subject=550e8400-e29b-41d4-a716-446655440000" }
                   fileName: { type: string, example: "requirements-gpu.mp4" }
                   sizeBytes: { type: integer, format: int64, example: 31457280 }
                   contentType: { type: string, example: "video/mp4" }
-              example: { "url": "/media/550e8400-e29b-41d4-a716-446655440022.mp4", "fileName": "requirements-gpu.mp4", "sizeBytes": 31457280, "contentType": "video/mp4" }
+              example: { "url": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1794070800&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&subject=550e8400-e29b-41d4-a716-446655440000", "fileName": "requirements-gpu.mp4", "sizeBytes": 31457280, "contentType": "video/mp4" }
         '400':
           description: file 필드가 없거나 MP4가 아닌 파일
           content:
@@ -2828,9 +2828,13 @@ paths:
     get:
       tags: [Media]
       summary: 업로드한 이미지 또는 영상 조회
+      description: JPEG/PNG 이미지는 공개 경로입니다. MP4는 서버 발급 expires와 signature 쿼리가 필요하며 1시간 후 만료됩니다. 프로젝트 재생 URL에는 subject가 없고, 업로드 미리보기 URL에는 업로더 subject가 포함됩니다. 서명 URL을 가진 사람은 만료 전 영상을 재생할 수 있습니다.
       security: []
       parameters:
         - { name: filename, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f-]+\.(jpg|png|mp4)$' } }
+        - { name: expires, in: query, required: false, schema: { type: integer, format: int64 }, description: MP4 서명 만료 시각(Unix 초) }
+        - { name: signature, in: query, required: false, schema: { type: string, pattern: '^[0-9a-f]{64}$' }, description: MP4 조회 시 expires와 함께 필수인 서버 발급 서명 }
+        - { name: subject, in: query, required: false, schema: { type: string, format: uuid }, description: 업로드 미리보기 URL에서만 사용하는 업로더 ID }
       responses:
         '200':
           description: JPEG/PNG 이미지 또는 MP4 영상
@@ -2851,6 +2855,12 @@ paths:
           content:
             video/mp4:
               schema: { type: string, format: binary }
+        '403':
+          description: MP4 서명이 없거나 잘못되었거나 만료됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "접근 권한이 없습니다" }
         '404':
           description: 이미지 또는 영상을 찾을 수 없음
           content:
@@ -2932,7 +2942,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 8000 }
         thumbnailUrl: { type: string, format: uri, nullable: true }
-        videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4$', nullable: true, description: 먼저 POST /api/v1/media/videos에 MP4를 업로드하고 반환된 url을 전달합니다. }
+        videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4\?expires=[0-9]+&signature=[0-9a-f]{64}&subject=[0-9a-f-]{36}$', nullable: true, description: POST /api/v1/media/videos에서 현재 인증 사용자로 받은 url을 그대로 전달합니다. 업로드 URL은 1시간 유효합니다. }
         videoFileName: { type: string, maxLength: 255, description: 초기 영상 업로드 응답의 fileName 값입니다. 생략하면 저장 URL의 파일명을 사용합니다. }
         visibility: { type: string, enum: [TEAM, SELECTED], default: TEAM, description: TEAM은 팀원 전체에게 공개하고 SELECTED는 권한을 받은 멤버에게 공개합니다. }
     ProjectVersion:
@@ -2943,7 +2953,7 @@ components:
         projectId: { type: string, format: uuid }
         versionNumber: { type: integer, minimum: 1 }
         fileName: { type: string, maxLength: 255 }
-        videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4$' }
+        videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4\?expires=[0-9]+&signature=[0-9a-f]{64}$', description: 프로젝트·버전 조회 응답에서 받는 재생 URL입니다. 서명은 1시간 유효합니다. }
         isCurrent: { type: boolean }
         analysisStatus: { type: string, enum: [NOT_CONFIGURED, QUEUED, RUNNING, COMPLETED, FAILED], description: 실제 분석 서버가 연결되기 전까지 새 버전은 NOT_CONFIGURED 상태입니다. }
         createdBy: { type: string, format: uuid }
@@ -2952,7 +2962,7 @@ components:
       type: object
       required: [videoUrl]
       properties:
-        videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4$' }
+        videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4\?expires=[0-9]+&signature=[0-9a-f]{64}&subject=[0-9a-f-]{36}$', description: POST /api/v1/media/videos에서 현재 인증 사용자로 받은 url을 그대로 전달합니다. 업로드 URL은 1시간 유효합니다. }
         fileName: { type: string, maxLength: 255, description: 업로드 응답의 fileName입니다. 생략하면 videoUrl의 파일명을 사용합니다. }
     AnalysisDocument:
       type: object

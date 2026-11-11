@@ -64,9 +64,9 @@ Access Token은 짧은 만료 시간을 가지며, Refresh Token 원문 대신 �
 
 ## 이미지·영상 저장
 
-프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 프로젝트 영상은 `POST /api/v1/media/videos`에 MP4 파일을 업로드하고, 응답의 `url`을 팀 프로젝트 생성 요청의 `videoUrl`에 전달합니다. 영상은 메모리에 올리지 않고 파일로 스트리밍 저장하며 재생 시 브라우저 Range 요청을 지원합니다.
+프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 프로젝트 영상은 `POST /api/v1/media/videos`에 MP4 파일을 업로드하고, 응답의 `url`을 프로젝트 생성 또는 버전 등록 요청에 그대로 전달합니다. 업로드 URL은 업로더 ID에 묶인 HMAC 서명과 함께 1시간 유효하며, 등록 시 현재 로그인 사용자의 서명인지 확인한 뒤 DB에는 서명 없는 파일 경로만 저장합니다. 프로젝트·버전 조회 API는 서비스 접근 권한 검사를 통과한 사용자에게 1시간짜리 재생 URL을 발급합니다. 서명 없는 `/media/*.mp4` 조회는 거부하고, Range 재생은 지원합니다. 업로드 응답 URL은 등록 전 미리보기를 위해 발급되므로 링크를 가진 사람은 만료 전 재생할 수 있습니다.
 
-Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 90 MiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 90 MiB까지 조정할 수 있습니다. Cloudflare 기본 업로드 한도보다 낮게 설정되어 있으며, 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 업로드 URL은 UUID 기반 공개 미디어 경로이므로 URL을 가진 사용자는 영상을 조회할 수 있습니다.
+Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 90 MiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 90 MiB까지 조정할 수 있습니다. Cloudflare 기본 업로드 한도보다 낮게 설정되어 있으며, 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 이미지 경로는 기존처럼 공개되며, 영상 재생 URL은 만료 후 프로젝트 권한을 확인하는 API에서 다시 발급받아야 합니다.
 
 ## 패키지 구조
 
