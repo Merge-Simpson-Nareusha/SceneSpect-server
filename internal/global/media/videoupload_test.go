@@ -6,8 +6,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -282,4 +284,189 @@ func TestNewVideoUploadsRemovesOnlyStaleTemporaryFiles(t *testing.T) {
 	if _, err := NewVideoUploads(store, testChunkSize+1); err == nil {
 		t.Fatal("unaligned chunk size accepted")
 	}
+}
+
+// fakeDiskSpace는 테스트 동안 디스크 여유를 available바이트(전체 total바이트)로 보이게 합니다.
+func fakeDiskSpace(t *testing.T, available, total uint64) {
+	t.Helper()
+	original := videoDiskSpace
+	videoDiskSpace = func(string) (uint64, uint64, error) { return available, total, nil }
+	t.Cleanup(func() { videoDiskSpace = original })
+}
+
+func TestVideoUploadStartRejectsWhenDiskWouldDropBelowFloor(t *testing.T) {
+	uploads, store := newTestVideoUploads(t)
+	const total = 100 << 20 // 하한은 전체의 1/20인 5 MiB입니다.
+	const size = 1 << 20
+	fakeDiskSpace(t, size+total/minFreeVideoDiskDivisor-1, total)
+	if _, err := uploads.Start("user", "a.mp4", size); !errors.Is(err, ErrVideoStorageFull) {
+		t.Fatalf("low disk err = %v", err)
+	}
+	if files := temporaryUploadFiles(t, store); len(files) != 0 {
+		t.Fatalf("temporary files left: %v", files)
+	}
+	if count := uploads.owners["user"]; count != 0 {
+		t.Fatalf("owner count = %d", count)
+	}
+	fakeDiskSpace(t, size+total/minFreeVideoDiskDivisor, total)
+	if _, err := uploads.Start("user", "a.mp4", size); err != nil {
+		t.Fatalf("enough disk err = %v", err)
+	}
+	// 큰 디스크에서도 하한은 10GiB를 넘지 않습니다.
+	fakeDiskSpace(t, size+maxMinFreeVideoDiskBytes, 1<<40)
+	if _, err := uploads.Start("user", "b.mp4", size); err != nil {
+		t.Fatalf("large disk err = %v", err)
+	}
+}
+
+func TestVideoUploadReservesFileSizeOnLinux(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("디스크 자리 미리 잡기는 Linux에서만 합니다")
+	}
+	uploads, store := newTestVideoUploads(t)
+	video := testVideo(3*testChunkSize + 1000)
+	status, err := uploads.Start("user", "a.mp4", int64(len(video)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := temporaryUploadFiles(t, store)
+	if len(files) != 1 {
+		t.Fatalf("temporary files = %v", files)
+	}
+	var stat syscall.Stat_t
+	if err := syscall.Stat(files[0], &stat); err != nil {
+		t.Fatal(err)
+	}
+	// 크기와 할당 블록이 처음부터 영상 크기만큼입니다.
+	if stat.Size != int64(len(video)) || stat.Blocks*512 < int64(len(video)) {
+		t.Fatalf("reserved size = %d, allocated = %d, want %d", stat.Size, stat.Blocks*512, len(video))
+	}
+	// 조각을 거꾸로 보내도 파일 끝을 늘리지 않고 제자리에 쓰며, 완료하면 내용과 길이가 정확합니다.
+	for index := status.ChunkCount - 1; index >= 0; index-- {
+		chunk := chunkOf(video, index)
+		if err := uploads.WriteChunk("user", status.ID, index, bytes.NewReader(chunk), int64(len(chunk))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := uploads.Complete("user", status.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readSaved(t, store, saved.URL); !bytes.Equal(got, video) {
+		t.Fatalf("saved %d bytes, want %d matching bytes", len(got), len(video))
+	}
+}
+
+func TestVideoUploadSweepRemovesLeftoverFilesButKeepsActiveUploads(t *testing.T) {
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 재시작 직전까지 쓰던 임시 파일은 시작할 때는 최근 파일이라 남습니다.
+	leftover := filepath.Join(store.directory, videoUploadFilePrefix+"leftover.tmp")
+	if err := os.WriteFile(leftover, []byte("x"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	uploads, err := NewVideoUploads(store, testChunkSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uploads.sweeper == nil {
+		t.Fatal("sweeper not scheduled for leftover temporary file")
+	}
+	t.Cleanup(func() { uploads.sweeper.Stop() })
+	if _, err := os.Stat(leftover); err != nil {
+		t.Fatalf("recent leftover err = %v", err)
+	}
+	status, err := uploads.Start("user", "a.mp4", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// TTL이 지난 뒤의 정리: 남은 파일은 지우고, 이 서버가 아직 붙잡고 있는 업로드 파일은 남깁니다.
+	old := time.Now().Add(-2 * videoUploadIdleTTL)
+	for _, path := range temporaryUploadFiles(t, store) {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := uploads.removeStaleFiles(time.Now()); left != 0 {
+		t.Fatalf("leftovers = %d", left)
+	}
+	if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+		t.Fatalf("stale leftover err = %v", err)
+	}
+	if files := temporaryUploadFiles(t, store); len(files) != 1 {
+		t.Fatalf("active upload file missing: %v", files)
+	}
+	if _, err := uploads.Status("user", status.ID); err != nil {
+		t.Fatalf("active upload err = %v", err)
+	}
+}
+
+// holdAllVideoWriteSlots는 영상 쓰기 슬롯을 모두 잡아 두고, 돌려줄 함수를 반환합니다.
+func holdAllVideoWriteSlots(t *testing.T) (release func()) {
+	t.Helper()
+	for range maxConcurrentVideoWrites {
+		acquireVideoWrite()
+	}
+	released := false
+	release = func() {
+		if !released {
+			released = true
+			for range maxConcurrentVideoWrites {
+				releaseVideoWrite()
+			}
+		}
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// expectBlockedUntilRelease는 write가 슬롯이 빌 때까지 끝나지 않고, 슬롯을 돌려주면 끝나는지 확인합니다.
+func expectBlockedUntilRelease(t *testing.T, write func() error) {
+	t.Helper()
+	release := holdAllVideoWriteSlots(t)
+	done := make(chan error, 1)
+	go func() { done <- write() }()
+	select {
+	case err := <-done:
+		t.Fatalf("write finished while all write slots were taken (err = %v)", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("write did not finish after write slots were released")
+	}
+	if held := len(videoWriteSlots); held != 0 {
+		t.Fatalf("write slots still held: %d", held)
+	}
+}
+
+func TestVideoChunkWriteWaitsForWriteSlot(t *testing.T) {
+	uploads, _ := newTestVideoUploads(t)
+	video := testVideo(testChunkSize)
+	status, err := uploads.Start("user", "a.mp4", int64(len(video)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectBlockedUntilRelease(t, func() error {
+		return uploads.WriteChunk("user", status.ID, 0, bytes.NewReader(video), int64(len(video)))
+	})
+}
+
+func TestSaveVideoWaitsForWriteSlot(t *testing.T) {
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	video := testVideo(3*directBlockSize + 100)
+	expectBlockedUntilRelease(t, func() error {
+		_, _, err := store.SaveVideo(bytes.NewReader(video))
+		return err
+	})
 }
