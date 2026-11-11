@@ -10,6 +10,7 @@ import (
 // 인증 정보는 환경 설정에서 주입하며, AllowInsecure는 개발 환경 외에는 켜지 않아야 합니다.
 type SMTP struct {
 	Host, Port, User, Password, From string
+	PasswordResetPageURL             string
 	AllowInsecure                    bool
 }
 
@@ -20,7 +21,12 @@ func (s SMTP) Verification(to, code string) error {
 
 // # 비밀번호 재설정 메일 전송 기능
 func (s SMTP) PasswordReset(to, token string) error {
-	return s.send(to, "SceneSpect 비밀번호 재설정", fmt.Sprintf("비밀번호 재설정 토큰: %s\n15분 안에 사용해 주세요.\n", token))
+	resetLink, err := passwordResetLink(s.PasswordResetPageURL, token)
+	if err != nil {
+		return err
+	}
+	body := fmt.Sprintf("비밀번호 재설정 링크:\n%s\n\n이 링크는 15분 동안 유효하며 한 번만 사용할 수 있습니다.\n요청하지 않았다면 이 메일을 무시해 주세요.\n", resetLink)
+	return s.send(to, "SceneSpect 비밀번호 재설정", body)
 }
 
 // # SMTP 메일 발송 기능
