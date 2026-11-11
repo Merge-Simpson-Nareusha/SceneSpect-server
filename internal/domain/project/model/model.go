@@ -1,7 +1,6 @@
 package model
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/response"
@@ -102,14 +101,6 @@ type ApprovalSettings struct {
 
 type UpdateApprovalSettings struct {
 	VersionApprovalRequired *bool `json:"versionApprovalRequired" binding:"required"`
-}
-
-type SaveAnalysis struct {
-	Analysis json.RawMessage `json:"analysis" binding:"required"`
-}
-
-type ReviewAnalysisEvent struct {
-	ReviewStatus string `json:"reviewStatus" binding:"required"`
 }
 
 type UpdateProject struct {
