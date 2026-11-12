@@ -131,7 +131,7 @@ func (s *Store) SaveVideo(input io.WriterTo) (string, int64, error) {
 
 	var sink videoSink = &writeBehindFile{file: temporary}
 	if direct {
-		sink = &directFile{file: temporary, buffer: directBuffers.Get().(*alignedBuffer)}
+		sink = &directFile{file: temporary}
 	}
 	// 입력(영상 multipart 파트)이 자기 읽기 버퍼를 그대로 넘겨주므로 중간 버퍼 없이 파일 쪽으로 씁니다.
 	header := &headerRecorder{writer: sink}

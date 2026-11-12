@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -68,7 +69,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	mediaStore.SetVideoUploadRate(cfg.MediaVideoUploadMiBPerSecond << 20)
+	videoUploadMiB := cfg.MediaVideoUploadMiBPerSecond
+	if videoUploadMiB < 0 {
+		videoUploadMiB = media.AutoVideoUploadMiBPerSecond()
+	}
+	mediaStore.SetVideoUploadRate(videoUploadMiB << 20)
+	log.Printf("media: video upload limit %d MiB/s (0 = unlimited, GOMAXPROCS %d)", videoUploadMiB, runtime.GOMAXPROCS(0))
 	mediaHandler := mediahandler.NewHandler(mediaStore)
 	server := newHTTPServer(cfg.Address, newRouter(authHandler, teamHandler, projectHandler, mediaHandler))
 

@@ -8,6 +8,8 @@ import (
 	"mime"
 	"path/filepath"
 	"strings"
+
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
 )
 
 var (
@@ -24,7 +26,9 @@ const (
 //
 // mime/multipart.Reader는 내부 버퍼가 4KB로 고정되어, 1GB 영상이면 경계 검색·함수 호출·복사가
 // 26만 번씩 반복되고 bufio.Writer로 한 번 더 복사됩니다. 영상 업로드는 "file" 파트 하나만 받으므로
-// 256KB 읽기 버퍼에서 경계를 직접 찾고, 버퍼 내용을 복사 없이 그대로 파일에 씁니다.
+// 1MB 읽기 버퍼에서 경계를 직접 찾고, 버퍼 내용을 복사 없이 그대로 파일에 씁니다.
+// 큰 메모리 할당은 페이지 단위로 시작하므로 읽기 버퍼 맨 앞은 4KB 정렬되어 있고, O_DIRECT 저장소가
+// 이 버퍼에서 바로 디스크로 씁니다(media.directFile).
 // 경계 판정 규칙(공백·CR·LF 또는 "--"가 뒤따라야 경계로 인정, 첫 경계가 LF로 끝나면 LF 모드)은
 // mime/multipart와 같습니다.
 type videoPart struct {
@@ -122,9 +126,16 @@ func (p *videoPart) WriteTo(writer io.Writer) (int64, error) {
 		return 0, p.expectClose()
 	}
 	for {
-		// 버퍼가 가득 찰 때까지 읽어 파일 쓰기를 256KB 단위로 맞춥니다.
+		// 버퍼가 가득 찰 때까지 읽어 한 번에 크게 처리합니다.
 		buffer, readErr := p.reader.Peek(p.reader.Size())
 		end, found := p.findDelimiter(buffer, readErr != nil)
+		if !found && readErr == nil {
+			// 끝이 아니면 4KB 배수만 넘깁니다. 남은 자투리는 다음 Peek 때 버퍼 맨 앞(4KB 정렬된 주소)으로
+			// 옮겨지므로, 다음 조각도 주소·길이가 정렬된 채로 넘어가 저장소가 복사 없이 디스크에 씁니다.
+			if aligned := end &^ (media.VideoWriteAlignment - 1); aligned > 0 {
+				end = aligned
+			}
+		}
 		if err := emit(buffer[:end]); err != nil {
 			return total, err
 		}
