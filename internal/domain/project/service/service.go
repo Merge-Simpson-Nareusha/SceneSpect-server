@@ -14,7 +14,7 @@ import (
 
 type Repository interface {
 	Create(context.Context, string, string, model.CreateProject) (model.Project, error)
-	List(context.Context, string, string, string) ([]model.Project, error)
+	List(context.Context, string, string, string, string) ([]model.Project, error)
 	Get(context.Context, string, string) (model.Project, error)
 	Update(context.Context, string, string, model.UpdateProject) (model.Project, error)
 	Delete(context.Context, string, string) error
@@ -50,14 +50,15 @@ func (s *ProjectService) Create(ctx context.Context, userID, teamID string, inpu
 	return s.repository.Create(ctx, userID, teamID, input)
 }
 
-func (s *ProjectService) List(ctx context.Context, userID, teamID, sort string) ([]model.Project, error) {
+func (s *ProjectService) List(ctx context.Context, userID, teamID, sort, query string) ([]model.Project, error) {
+	query = strings.TrimSpace(query)
 	if sort == "" {
 		sort = "recent"
 	}
-	if sort != "recent" && sort != "name" {
+	if (sort != "recent" && sort != "name") || !validText(query, 0, 100) {
 		return nil, model.ErrInvalid
 	}
-	return s.repository.List(ctx, userID, teamID, sort)
+	return s.repository.List(ctx, userID, teamID, sort, query)
 }
 
 func (s *ProjectService) Get(ctx context.Context, userID, projectID string) (model.Project, error) {
