@@ -150,3 +150,51 @@ func TestVideoServeSupportsRangeRequests(t *testing.T) {
 		t.Fatalf("range status = %d body=%q type=%q", response.StatusCode, partial, response.Header.Get("Content-Type"))
 	}
 }
+
+func TestVideoUploadRejectsNonMultipartBody(t *testing.T) {
+	server := httptest.NewServer(newMediaTestRouter(t, 1<<20))
+	defer server.Close()
+	for _, contentType := range []string{"application/octet-stream", "multipart/form-data", "multipart/mixed; boundary=x"} {
+		response, err := http.Post(server.URL+"/api/v1/media/videos", contentType, bytes.NewReader([]byte("ftyp")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%q status = %d", contentType, response.StatusCode)
+		}
+	}
+}
+
+func TestVideoUploadStoresLargeBodyExactly(t *testing.T) {
+	server := httptest.NewServer(newMediaTestRouter(t, 1<<20))
+	defer server.Close()
+	// 256KB 읽기 버퍼와 4KB multipart 버퍼 경계를 여러 번 넘는 크기입니다.
+	video := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, make([]byte, 700_001)...)
+	for i := 12; i < len(video); i++ {
+		video[i] = byte(i * 13)
+	}
+	body, contentType := multipartBody(t, false, "a.mp4", video)
+	response, err := http.Post(server.URL+"/api/v1/media/videos", contentType, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uploaded struct {
+		URL       string
+		SizeBytes int64
+	}
+	_ = json.NewDecoder(response.Body).Decode(&uploaded)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusCreated || uploaded.SizeBytes != int64(len(video)) {
+		t.Fatalf("upload status = %d size = %d", response.StatusCode, uploaded.SizeBytes)
+	}
+	response, err = http.Get(server.URL + uploaded.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	served, _ := io.ReadAll(response.Body)
+	if !bytes.Equal(served, video) {
+		t.Fatal("served video differs from upload")
+	}
+}
