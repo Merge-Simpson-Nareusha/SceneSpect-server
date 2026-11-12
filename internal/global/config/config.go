@@ -95,8 +95,11 @@ func Load() (Config, error) {
 	if c.MediaMaxVideoBytes, err = strconv.ParseInt(env("MEDIA_MAX_VIDEO_BYTES", "2147483648"), 10, 64); err != nil || c.MediaMaxVideoBytes < 1024*1024 || c.MediaMaxVideoBytes > 2*1024*1024*1024 {
 		return c, errors.New("MEDIA_MAX_VIDEO_BYTES must be between 1048576 and 2147483648")
 	}
-	if c.MediaVideoUploadMiBPerSecond, err = strconv.ParseInt(env("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC", "1024"), 10, 64); err != nil || c.MediaVideoUploadMiBPerSecond < 0 || c.MediaVideoUploadMiBPerSecond > 10240 {
-		return c, errors.New("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC must be between 0 (unlimited) and 10240")
+	// auto(기본값)는 -1로 두고, 서버 시작 시 사용 가능한 CPU 수로 계산합니다(media.AutoVideoUploadMiBPerSecond).
+	if raw := env("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC", "auto"); raw == "auto" {
+		c.MediaVideoUploadMiBPerSecond = -1
+	} else if c.MediaVideoUploadMiBPerSecond, err = strconv.ParseInt(raw, 10, 64); err != nil || c.MediaVideoUploadMiBPerSecond < 0 || c.MediaVideoUploadMiBPerSecond > 10240 {
+		return c, errors.New("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC must be auto, 0 (unlimited) or up to 10240")
 	}
 	if c.AccessTTL, err = time.ParseDuration(env("ACCESS_TOKEN_TTL", "15m")); err != nil || c.AccessTTL < time.Minute || c.AccessTTL > 30*time.Minute {
 		return c, errors.New("ACCESS_TOKEN_TTL must be between 1m and 30m")

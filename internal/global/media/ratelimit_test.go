@@ -2,6 +2,7 @@ package media
 
 import (
 	"io"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -39,5 +40,13 @@ func TestSetVideoUploadRateZeroDisablesLimit(t *testing.T) {
 	store.SetVideoUploadRate(0)
 	if store.videoRate != nil {
 		t.Fatal("zero must disable the limit")
+	}
+}
+
+func TestAutoVideoUploadRateScalesWithCPUs(t *testing.T) {
+	previous := runtime.GOMAXPROCS(3)
+	defer runtime.GOMAXPROCS(previous)
+	if got := AutoVideoUploadMiBPerSecond(); got != 3*videoUploadMiBPerCore {
+		t.Fatalf("3 CPUs: %d MiB/s", got)
 	}
 }
