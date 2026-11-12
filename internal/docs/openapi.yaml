@@ -1912,6 +1912,407 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/versions/{versionId}/analysis:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: versionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Projects]
+      summary: 영상 버전의 현재 분석 결과 조회
+      description: |
+        그 영상 버전에 마지막으로 저장된 Fusion 분석 결과를 서비스가 부여한 결과 ID·이벤트 ID와 함께 돌려줍니다.
+        영상 파일명·경로는 결과에 없으므로 버전 조회(GET /api/v1/projects/{projectId}/versions/{versionId})의 fileName·videoUrl을 씁니다.
+        프로젝트를 볼 수 있는 팀원이면 조회할 수 있습니다. 이전 형식(video 필드가 있던 문서)으로 저장된 결과는 Fusion v1.0으로 다시 저장하기 전까지 404입니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: 현재 분석 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analysis]
+                properties:
+                  analysis: { $ref: '#/components/schemas/AnalysisResult' }
+              example:
+                analysis:
+                  id: 5b1f7a52-8f63-4c7e-9a0e-1f2d3c4b5a69
+                  projectId: 1d6c2a0e-4f1b-4c55-9d2e-7a8b9c0d1e2f
+                  versionId: 7e3a9b1c-2d4f-4a6b-8c0d-1e2f3a4b5c6d
+                  schemaVersion: '1.0'
+                  isCurrent: true
+                  settings: { analysisUnit: shot, speechUnit: shot, threshold: 0.5, yamnetAvailable: true, audioUnit: shot, audioThreshold: 0.3 }
+                  shots:
+                    - { shotId: S0002, startMs: 972, endMs: 5428, startTime: '00:00:00.972', endTime: '00:00:05.428' }
+                  events:
+                    - id: 0c9d8e7f-6a5b-4c3d-8e1f-2a3b4c5d6e7f
+                      analysisId: 5b1f7a52-8f63-4c7e-9a0e-1f2d3c4b5a69
+                      sourceEventId: E0002
+                      shotId: S0002
+                      label: physical_violence_candidate
+                      startMs: 972
+                      endMs: 5428
+                      startTime: '00:00:00.972'
+                      endTime: '00:00:05.428'
+                      visualScore: 0.91
+                      threshold: 0.5
+                      evidenceStatus: audio_supported
+                      audioEvents: [{ label: 'Slap, smack', startMs: 1000, endMs: 1960, score: 0.42 }]
+                      transcript: [{ startMs: 1462, endMs: 2742, text: '그만해' }]
+                      reviewStatus: pending
+                      reviewNote: ''
+                      reviewedBy: null
+                      reviewedAt: null
+                  summary: { total: 1, pending: 1, confirmed: 0, dismissed: 0 }
+                  createdBy: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  createdAt: '2026-11-11T09:00:00Z'
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '404':
+          description: 프로젝트·버전을 찾을 수 없거나 아직 저장된 분석 결과가 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 대상을 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+    put:
+      tags: [Projects]
+      summary: Fusion 분석 결과 저장(재분석 시 현재 결과 교체)
+      description: |
+        Fusion 서비스 payload v1.0을 analysis에 그대로 담아 보냅니다. 서버는 스키마대로 검증한 뒤 새 결과 ID와 이벤트 ID를 부여해 저장하고,
+        이 결과를 그 버전의 현재 결과로 지정하며 버전의 analysisStatus를 COMPLETED로 바꿉니다. 모든 이벤트는 검토 대기(pending)로 들어갑니다.
+        같은 버전에 다시 저장하면 이전 결과와 그 검토 기록은 이력으로 남습니다(GET .../analyses).
+
+        payload에는 영상 파일명·경로·전체 길이를 넣지 않습니다. 영상은 경로의 versionId(업로드 후 만든 영상 버전)로 연결하며,
+        스키마에 없는 필드(예: video)가 있으면 400입니다. 검증 실패 시 error 문구에 문제 필드 위치가 들어갑니다.
+        본문은 8 MiB까지 받습니다. 프로젝트 EDITOR 또는 팀장·부팀장 전용입니다.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [analysis]
+              properties:
+                analysis: { $ref: '#/components/schemas/FusionPayload' }
+            example:
+              analysis:
+                schema_version: '1.0'
+                shots:
+                  - { shot_id: S0002, start_ms: 972, end_ms: 5428, start_time: '00:00:00.972', end_time: '00:00:05.428' }
+                events:
+                  - event_id: E0002
+                    shot_id: S0002
+                    label: physical_violence_candidate
+                    start_ms: 972
+                    end_ms: 5428
+                    start_time: '00:00:00.972'
+                    end_time: '00:00:05.428'
+                    visual_score: 0.91
+                    threshold: 0.5
+                    evidence_status: audio_supported
+                    audio_events: [{ label: 'Slap, smack', start_ms: 1000, end_ms: 1960, score: 0.42 }]
+                    transcript: [{ start_ms: 1462, end_ms: 2742, text: '그만해' }]
+                    review_status: pending
+                settings: { analysis_unit: shot, speech_unit: shot, threshold: 0.5, yamnet_available: true, audio_unit: shot, audio_threshold: 0.3 }
+      responses:
+        '200':
+          description: 저장된 분석 결과(GET 응답과 같은 형태)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analysis]
+                properties:
+                  analysis: { $ref: '#/components/schemas/AnalysisResult' }
+        '400':
+          description: payload가 Fusion v1.0 스키마와 맞지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                unknownField: { value: { error: "입력값을 확인해 주세요: 정의되지 않은 필드 \"video\"는 받을 수 없습니다" } }
+                threshold: { value: { error: "입력값을 확인해 주세요: events[0].threshold는 settings.threshold와 같아야 합니다" } }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 분석 결과 저장 권한 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "접근 권한이 없습니다" }
+        '404':
+          description: 프로젝트 또는 버전을 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 대상을 찾을 수 없습니다" }
+        '413':
+          description: 본문이 8 MiB를 넘음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "입력값을 확인해 주세요" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/versions/{versionId}/analyses:
+    get:
+      tags: [Projects]
+      summary: 영상 버전의 분석 이력 조회
+      description: 그 버전에 저장된 분석 결과를 최신순으로 돌려줍니다. 이벤트 본문 없이 검토 상태별 개수만 담습니다. 프로젝트를 볼 수 있는 팀원이면 조회할 수 있습니다.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 분석 이력(없으면 빈 배열)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analyses]
+                properties:
+                  analyses:
+                    type: array
+                    items: { $ref: '#/components/schemas/AnalysisOverview' }
+              example:
+                analyses:
+                  - id: 5b1f7a52-8f63-4c7e-9a0e-1f2d3c4b5a69
+                    versionId: 7e3a9b1c-2d4f-4a6b-8c0d-1e2f3a4b5c6d
+                    schemaVersion: '1.0'
+                    isCurrent: true
+                    summary: { total: 3, pending: 2, confirmed: 1, dismissed: 0 }
+                    createdBy: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    createdAt: '2026-11-11T09:00:00Z'
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '404':
+          description: 프로젝트 또는 버전을 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 대상을 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/versions/{versionId}/analysis/events/{eventId}:
+    patch:
+      tags: [Projects]
+      summary: 분석 이벤트 검토 처리
+      description: |
+        eventId에는 서비스가 부여한 이벤트 ID(AnalysisEvent.id, UUID)를 씁니다. 이 ID는 그 버전의 이력 결과에 있는 이벤트도 가리킬 수 있습니다.
+        이전 클라이언트와의 호환을 위해 E0002 같은 payload event_id도 받지만, 재분석마다 다시 매겨지므로 그 버전의 현재 결과에서만 찾습니다.
+        confirmed·dismissed로 바꾸면 처리한 사람과 시각을 기록하고, pending으로 되돌리면 지웁니다. reviewNote를 생략하면 기존 메모를 유지합니다.
+        프로젝트 EDITOR 또는 팀장·부팀장 전용입니다.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: eventId
+          in: path
+          required: true
+          schema: { type: string, maxLength: 100 }
+          description: 서비스 이벤트 ID(UUID) 또는 현재 결과의 payload event_id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisEventReviewInput' }
+            example: { reviewStatus: confirmed, reviewNote: 실제 폭행 장면으로 확인 }
+      responses:
+        '200':
+          description: 검토 상태가 반영된 이벤트
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event]
+                properties:
+                  event: { $ref: '#/components/schemas/AnalysisEvent' }
+        '400':
+          description: 검토 상태 또는 메모 값이 잘못됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "입력값을 확인해 주세요: reviewStatus는 pending, confirmed, dismissed 중 하나여야 합니다" }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 분석 이벤트 검토 권한 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "접근 권한이 없습니다" }
+        '404':
+          description: 프로젝트·버전 또는 이벤트를 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 대상을 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/analyses/{analysisId}:
+    get:
+      tags: [Projects]
+      summary: 결과 ID로 분석 결과 조회
+      description: 이력 결과를 포함해 서비스가 부여한 결과 ID로 분석 결과 하나를 돌려줍니다. 프로젝트를 볼 수 있는 팀원이면 조회할 수 있습니다.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: analysisId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: 분석 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analysis]
+                properties:
+                  analysis: { $ref: '#/components/schemas/AnalysisResult' }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '404':
+          description: 프로젝트 또는 이 프로젝트의 분석 결과를 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 대상을 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/analysis-reviews:
+    get:
+      tags: [Projects]
+      summary: 분석 검토 목록 조회
+      description: |
+        프로젝트의 각 영상 버전에서 현재 분석 결과의 이벤트를 검토 상태별로 모아 돌려줍니다. 기본값은 검토 대기(pending)입니다.
+        항목마다 영상 버전 정보(versionNumber, fileName, videoUrl)가 함께 들어가 담당자가 후보 구간을 바로 열어 볼 수 있습니다.
+        최신 버전부터, 같은 버전 안에서는 시작 시각 순서입니다. 프로젝트를 볼 수 있는 팀원이면 조회할 수 있고, 검토 처리는 PATCH .../analysis/events/{eventId}로 합니다.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, confirmed, dismissed, all], default: pending }
+        - name: versionId
+          in: query
+          description: 지정하면 그 버전의 이벤트만 돌려줍니다.
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        '200':
+          description: 검토 목록(없으면 빈 배열)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reviews]
+                properties:
+                  reviews:
+                    type: array
+                    items: { $ref: '#/components/schemas/AnalysisReview' }
+              example:
+                reviews:
+                  - version: { id: 7e3a9b1c-2d4f-4a6b-8c0d-1e2f3a4b5c6d, versionNumber: 2, fileName: final-cut.mp4, videoUrl: /media/550e8400-e29b-41d4-a716-446655440000.mp4, isCurrent: true }
+                    event:
+                      id: 0c9d8e7f-6a5b-4c3d-8e1f-2a3b4c5d6e7f
+                      analysisId: 5b1f7a52-8f63-4c7e-9a0e-1f2d3c4b5a69
+                      sourceEventId: E0002
+                      shotId: S0002
+                      label: physical_violence_candidate
+                      startMs: 972
+                      endMs: 5428
+                      startTime: '00:00:00.972'
+                      endTime: '00:00:05.428'
+                      visualScore: 0.91
+                      threshold: 0.5
+                      evidenceStatus: visual_only
+                      audioEvents: []
+                      transcript: []
+                      reviewStatus: pending
+                      reviewNote: ''
+                      reviewedBy: null
+                      reviewedAt: null
+        '400':
+          description: status·versionId·limit 값이 잘못됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "입력값을 확인해 주세요: limit는 1~500 사이 정수여야 합니다" }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '404':
+          description: 프로젝트를 찾을 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "요청한 대상을 찾을 수 없습니다" }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
   /api/v1/projects/{projectId}/approval-settings:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -2445,7 +2846,7 @@ paths:
     post:
       tags: [Media]
       summary: 분할 영상 업로드 시작
-      description: 업로드 상태는 서버 메모리에 유지됩니다. 서버 재시작 전까지 1시간 동안 조각이 오지 않으면 임시 파일을 삭제합니다. 업로드한 조각은 순서와 관계없이 전송할 수 있습니다.
+      description: 업로드 상태는 서버 메모리에 유지됩니다. 서버 재시작 전까지 1시간 동안 조각이 오지 않으면 임시 파일을 삭제합니다. 업로드한 조각은 순서와 관계없이 전송할 수 있지만, 여러 영상을 함께 올릴 때는 영상 하나당 조각을 1개씩 순서대로 보내는 것을 권장합니다(동시에 보내도 전체 처리량은 늘지 않고 조각 지연과 서버 메모리만 늘어남). 시작할 때 영상 크기만큼 디스크 자리를 미리 잡으며, 디스크 여유가 부족하면 507로 거절합니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -2491,6 +2892,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "요청 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요" }
+        '507':
+          description: 서버 디스크 여유 부족. 영상 크기만큼 자리를 잡으면 디스크 여유가 전체의 5%(최대 10 GiB) 밑으로 내려가거나 자리를 잡지 못한 경우입니다. 진행 중인 업로드가 끝나 공간이 생기면 다시 시작할 수 있습니다. 5xx 응답이므로 본문은 공통 서버 오류 문구입니다.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: "서버 오류가 발생했습니다" }
         default:
           description: 예상하지 못한 서버 오류
           content:
@@ -2862,7 +3269,7 @@ components:
         fileName: { type: string, maxLength: 255 }
         videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4$' }
         isCurrent: { type: boolean }
-        analysisStatus: { type: string, enum: [NOT_CONFIGURED, QUEUED, RUNNING, COMPLETED, FAILED], description: 실제 분석 서버가 연결되기 전까지 새 버전은 NOT_CONFIGURED 상태입니다. }
+        analysisStatus: { type: string, enum: [NOT_CONFIGURED, QUEUED, RUNNING, COMPLETED, FAILED], description: 새 버전은 NOT_CONFIGURED이며 Fusion 분석 결과를 저장하면(PUT .../analysis) COMPLETED가 됩니다. }
         createdBy: { type: string, format: uuid }
         createdAt: { type: string, format: date-time }
     ProjectVersionInput:
@@ -2871,6 +3278,207 @@ components:
       properties:
         videoUrl: { type: string, pattern: '^/media/[0-9a-f-]+\.mp4$' }
         fileName: { type: string, maxLength: 255, description: 업로드 응답의 fileName입니다. 생략하면 videoUrl의 파일명을 사용합니다. }
+    FusionPayload:
+      type: object
+      description: |
+        Fusion Service Payload v1.0(분석 서버가 보내는 원문). 영상 원본과 원본 미디어 메타데이터(파일명·경로·전체 길이)는 넣지 않으며,
+        정의되지 않은 필드는 받지 않습니다. start_time·end_time은 각 ms 값에서 계산한 표시값이어야 합니다.
+      required: [schema_version, shots, events, settings]
+      additionalProperties: false
+      properties:
+        schema_version: { type: string, enum: ['1.0'], description: "payload 필드 해석 규칙의 버전" }
+        shots:
+          type: array
+          maxItems: 20000
+          description: 분석 타임라인의 샷 구간 목록
+          items: { $ref: '#/components/schemas/FusionShot' }
+        events:
+          type: array
+          maxItems: 5000
+          description: 검토할 탐지 후보. 기본 gate에서 보류된 후보도 포함합니다.
+          items: { $ref: '#/components/schemas/FusionEvent' }
+        settings: { $ref: '#/components/schemas/FusionSettings' }
+    FusionShot:
+      type: object
+      required: [shot_id, start_ms, end_ms, start_time, end_time]
+      additionalProperties: false
+      properties:
+        shot_id: { type: string, minLength: 1, maxLength: 100, description: "payload 안에서 고유한 샷 ID" }
+        start_ms: { type: integer, minimum: 0 }
+        end_ms: { type: integer, minimum: 1, description: "start_ms보다 커야 합니다." }
+        start_time: { type: string, pattern: '^[0-9]{2,}:[0-5][0-9]:[0-5][0-9]\.[0-9]{3}$', example: '00:00:00.972' }
+        end_time: { type: string, pattern: '^[0-9]{2,}:[0-5][0-9]:[0-5][0-9]\.[0-9]{3}$', example: '00:00:05.428' }
+    FusionEvent:
+      type: object
+      required: [event_id, shot_id, label, start_ms, end_ms, start_time, end_time, visual_score, threshold, evidence_status, audio_events, transcript, review_status]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, pattern: '^E[0-9]{4,}$', description: "시간순 payload 내부 이벤트 ID. 재분석 간 고유하지 않으므로 서비스는 별도 이벤트 ID를 부여합니다." }
+        shot_id: { type: string, description: "shots[].shot_id 참조" }
+        label: { type: string, enum: [physical_violence_candidate, unverified_impact] }
+        start_ms: { type: integer, minimum: 0 }
+        end_ms: { type: integer, minimum: 1 }
+        start_time: { type: string, pattern: '^[0-9]{2,}:[0-5][0-9]:[0-5][0-9]\.[0-9]{3}$' }
+        end_time: { type: string, pattern: '^[0-9]{2,}:[0-5][0-9]:[0-5][0-9]\.[0-9]{3}$' }
+        visual_score: { type: number, minimum: 0, maximum: 1, nullable: true, description: "영상 모델 점수(보정된 확률이나 확정 판정이 아님). 키는 항상 있어야 하며 unverified_impact는 null, physical_violence_candidate는 숫자입니다." }
+        threshold: { type: number, minimum: 0, maximum: 1, description: "physical_violence_candidate는 settings.threshold, unverified_impact는 settings.audio_threshold와 같아야 합니다." }
+        evidence_status: { type: string, enum: [audio_not_run, audio_supported, visual_only, audio_only_unverified] }
+        audio_events:
+          type: array
+          maxItems: 1000
+          description: 이벤트에 연결된 음향 근거. 없으면 빈 배열.
+          items:
+            type: object
+            required: [label, start_ms, end_ms, score]
+            additionalProperties: false
+            properties:
+              label: { type: string, minLength: 1, maxLength: 100, description: "음향 클래스 이름" }
+              start_ms: { type: integer, minimum: 0 }
+              end_ms: { type: integer, minimum: 1 }
+              score: { type: number, minimum: 0, maximum: 1 }
+        transcript:
+          type: array
+          maxItems: 1000
+          description: 이벤트와 겹치는 전사 구간. 사람 검수 전 모델 산출물이며 텍스트는 손대지 않고 저장합니다.
+          items:
+            type: object
+            required: [start_ms, end_ms, text]
+            additionalProperties: false
+            properties:
+              start_ms: { type: integer, minimum: 0 }
+              end_ms: { type: integer, minimum: 1 }
+              text: { type: string, maxLength: 4000 }
+        review_status: { type: string, enum: [pending], description: "Fusion 최초 산출 시 검토 상태" }
+    FusionSettings:
+      type: object
+      required: [analysis_unit, speech_unit, threshold, yamnet_available]
+      additionalProperties: false
+      properties:
+        analysis_unit: { type: string, enum: [shot] }
+        speech_unit: { type: string, enum: [shot] }
+        threshold: { type: number, minimum: 0, maximum: 1, description: "영상 후보 생성 임계값" }
+        yamnet_available: { type: boolean, description: "실행 환경에서 YAMNet을 쓸 수 있었는지 여부" }
+        audio_unit: { type: string, enum: [shot, whole] }
+        audio_threshold: { type: number, minimum: 0, maximum: 1, description: "음향 후보 생성 임계값. unverified_impact 이벤트가 있으면 필요합니다." }
+    AnalysisResult:
+      type: object
+      description: 서비스가 결과 ID를 부여해 저장한 분석 결과. 영상 정보는 versionId로 연결된 영상 버전에서 가져옵니다.
+      required: [id, projectId, versionId, schemaVersion, isCurrent, settings, shots, events, summary, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid, description: "서비스 결과 ID" }
+        projectId: { type: string, format: uuid }
+        versionId: { type: string, format: uuid }
+        schemaVersion: { type: string, example: '1.0' }
+        isCurrent: { type: boolean, description: "그 버전의 현재 결과인지 여부. 재분석하면 이전 결과는 false가 됩니다." }
+        settings: { $ref: '#/components/schemas/AnalysisSettings' }
+        shots:
+          type: array
+          items: { $ref: '#/components/schemas/AnalysisShot' }
+        events:
+          type: array
+          description: 시작 시각 순서
+          items: { $ref: '#/components/schemas/AnalysisEvent' }
+        summary: { $ref: '#/components/schemas/AnalysisReviewSummary' }
+        createdBy: { type: string, format: uuid, nullable: true, description: "저장한 사용자. 사용자가 탈퇴하면 null입니다." }
+        createdAt: { type: string, format: date-time }
+    AnalysisOverview:
+      type: object
+      required: [id, versionId, schemaVersion, isCurrent, summary, createdBy, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        versionId: { type: string, format: uuid }
+        schemaVersion: { type: string }
+        isCurrent: { type: boolean }
+        summary: { $ref: '#/components/schemas/AnalysisReviewSummary' }
+        createdBy: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+    AnalysisSettings:
+      type: object
+      required: [analysisUnit, speechUnit, threshold, yamnetAvailable, audioUnit, audioThreshold]
+      properties:
+        analysisUnit: { type: string, enum: [shot] }
+        speechUnit: { type: string, enum: [shot] }
+        threshold: { type: number }
+        yamnetAvailable: { type: boolean }
+        audioUnit: { type: string, enum: [shot, whole], nullable: true }
+        audioThreshold: { type: number, nullable: true }
+    AnalysisShot:
+      type: object
+      required: [shotId, startMs, endMs, startTime, endTime]
+      properties:
+        shotId: { type: string }
+        startMs: { type: integer }
+        endMs: { type: integer }
+        startTime: { type: string, example: '00:00:00.972' }
+        endTime: { type: string, example: '00:00:05.428' }
+    AnalysisEvent:
+      type: object
+      description: 담당자가 확인할 후보 구간과 판단 근거
+      required: [id, analysisId, sourceEventId, shotId, label, startMs, endMs, startTime, endTime, visualScore, threshold, evidenceStatus, audioEvents, transcript, reviewStatus, reviewNote, reviewedBy, reviewedAt]
+      properties:
+        id: { type: string, format: uuid, description: "서비스 이벤트 ID. 검토 처리에 씁니다." }
+        analysisId: { type: string, format: uuid }
+        sourceEventId: { type: string, example: E0002, description: "payload의 event_id(재분석마다 다시 매겨짐)" }
+        shotId: { type: string }
+        label: { type: string, enum: [physical_violence_candidate, unverified_impact] }
+        startMs: { type: integer }
+        endMs: { type: integer }
+        startTime: { type: string }
+        endTime: { type: string }
+        visualScore: { type: number, nullable: true, description: "영상 모델 점수. 확정 판정이 아니며 unverified_impact는 null입니다." }
+        threshold: { type: number }
+        evidenceStatus: { type: string, enum: [audio_not_run, audio_supported, visual_only, audio_only_unverified] }
+        audioEvents:
+          type: array
+          items:
+            type: object
+            required: [label, startMs, endMs, score]
+            properties:
+              label: { type: string }
+              startMs: { type: integer }
+              endMs: { type: integer }
+              score: { type: number }
+        transcript:
+          type: array
+          items:
+            type: object
+            required: [startMs, endMs, text]
+            properties:
+              startMs: { type: integer }
+              endMs: { type: integer }
+              text: { type: string, description: "사람 검수 전 모델 산출물" }
+        reviewStatus: { type: string, enum: [pending, confirmed, dismissed] }
+        reviewNote: { type: string, maxLength: 2000 }
+        reviewedBy: { type: string, format: uuid, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+    AnalysisReviewSummary:
+      type: object
+      required: [total, pending, confirmed, dismissed]
+      properties:
+        total: { type: integer }
+        pending: { type: integer }
+        confirmed: { type: integer }
+        dismissed: { type: integer }
+    AnalysisReview:
+      type: object
+      required: [version, event]
+      properties:
+        version:
+          type: object
+          required: [id, versionNumber, fileName, videoUrl, isCurrent]
+          properties:
+            id: { type: string, format: uuid }
+            versionNumber: { type: integer }
+            fileName: { type: string }
+            videoUrl: { type: string }
+            isCurrent: { type: boolean, description: "프로젝트의 현재 영상 버전인지 여부" }
+        event: { $ref: '#/components/schemas/AnalysisEvent' }
+    AnalysisEventReviewInput:
+      type: object
+      required: [reviewStatus]
+      properties:
+        reviewStatus: { type: string, enum: [pending, confirmed, dismissed] }
+        reviewNote: { type: string, maxLength: 2000, description: "담당자 메모. 생략하면 기존 메모를 유지하고, 빈 문자열이면 지웁니다." }
     ChecklistItem:
       type: object
       required: [id, label, checked]

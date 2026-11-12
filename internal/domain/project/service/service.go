@@ -19,6 +19,12 @@ type Repository interface {
 	Version(context.Context, string, string) (model.ProjectVersion, error)
 	CreateVersion(context.Context, string, string, model.CreateVersion) (model.ProjectVersion, error)
 	SetCurrentVersion(context.Context, string, string, string) error
+	CurrentAnalysis(context.Context, string, string) (model.AnalysisResult, error)
+	AnalysisByID(context.Context, string, string) (model.AnalysisResult, error)
+	AnalysisHistory(context.Context, string, string) ([]model.AnalysisOverview, error)
+	SaveAnalysis(context.Context, string, string, string, model.NewAnalysis) (model.AnalysisResult, error)
+	ReviewAnalysisEvent(context.Context, string, string, string, model.AnalysisEventRef, string, *string) (model.AnalysisEvent, error)
+	AnalysisReviews(context.Context, string, model.AnalysisReviewQuery) ([]model.AnalysisReview, error)
 	Checklist(context.Context, string, string) ([]model.ChecklistItem, error)
 	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
 	ApprovalSettings(context.Context, string, string) (model.ApprovalSettings, error)
