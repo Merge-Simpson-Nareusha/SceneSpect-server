@@ -31,10 +31,24 @@ func StatusFor(err error) int {
 	}
 }
 
+// MaxJSONBodyBytes는 JSON 요청 본문의 상한입니다. 가장 긴 입력(팀 가이드라인 8000자 등)도
+// 수십 KB 수준이므로 1MB면 충분하며, json.Decoder가 거대한 본문을 통째로 메모리에 올리는 것을 막습니다.
+const MaxJSONBodyBytes = 1 << 20
+
 // # 요청 JSON 바인딩 기능
 func BindJSON(c *gin.Context, destination any) bool {
+	if c.Request.ContentLength > MaxJSONBodyBytes {
+		RespondError(c, http.StatusRequestEntityTooLarge, ErrInvalid)
+		return false
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxJSONBodyBytes)
 	if err := c.ShouldBindJSON(destination); err != nil {
-		RespondError(c, http.StatusBadRequest, ErrInvalid)
+		status := http.StatusBadRequest
+		var maxBytesError *http.MaxBytesError
+		if errors.As(err, &maxBytesError) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		RespondError(c, status, ErrInvalid)
 		return false
 	}
 	return true
