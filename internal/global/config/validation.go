@@ -49,6 +49,9 @@ func validateDiscordDeliveryConfig(c *Config) error {
 	if c.DiscordChannelID == "" && c.DiscordPasswordResetChannelID == "" {
 		return errors.New("at least one Discord channel ID must be configured")
 	}
+	if c.DiscordChannelID == "" && c.SMTPHost == "console" {
+		return errors.New("DISCORD_CHANNEL_ID is required when SMTP_HOST=console to deliver signup codes to Discord")
+	}
 	if c.DiscordPasswordResetChannelID != "" && c.DiscordPasswordResetChannelID == c.DiscordChannelID {
 		return errors.New("DISCORD_PASSWORD_RESET_CHANNEL_ID must be a separate private channel")
 	}
