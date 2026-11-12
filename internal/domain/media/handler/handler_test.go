@@ -10,23 +10,29 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/middleware"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/security"
 )
 
 func newMediaTestRouter(t *testing.T, maxImageBytes int64) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	store, err := media.NewStore(t.TempDir(), maxImageBytes, 1<<20)
+	store, err := media.NewStore(t.TempDir(), maxImageBytes, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	noAuth := func(c *gin.Context) { c.Next() }
-	NewHandler(store).Register(router, router.Group("/api/v1"), noAuth)
+	testUser := func(c *gin.Context) {
+		c.Set(middleware.UserKey, security.Principal{ID: "test-user"})
+		c.Next()
+	}
+	NewHandler(store).Register(router, router.Group("/api/v1"), testUser)
 	return router
 }
 
@@ -146,8 +152,51 @@ func TestVideoServeSupportsRangeRequests(t *testing.T) {
 	}
 	defer response.Body.Close()
 	partial, _ := io.ReadAll(response.Body)
-	if response.StatusCode != http.StatusPartialContent || string(partial) != "ftyp" || response.Header.Get("Content-Type") != "video/mp4" {
+	if response.StatusCode != http.StatusPartialContent || string(partial) != "ftyp" || response.Header.Get("Content-Type") != "video/mp4" || response.Header.Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("range status = %d body=%q type=%q", response.StatusCode, partial, response.Header.Get("Content-Type"))
+	}
+}
+
+func TestVideoServeRejectsUnsignedAndTamperedURLs(t *testing.T) {
+	server := httptest.NewServer(newMediaTestRouter(t, 1<<20))
+	defer server.Close()
+	video := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, bytes.Repeat([]byte{7}, 100)...)
+	body, contentType := multipartBody(t, false, "a.mp4", video)
+	response, err := http.Post(server.URL+"/api/v1/media/videos", contentType, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var uploaded struct {
+		URL string `json:"url"`
+	}
+	_ = json.NewDecoder(response.Body).Decode(&uploaded)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusCreated {
+		t.Fatalf("upload status = %d", response.StatusCode)
+	}
+	parsed, err := url.Parse(uploaded.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{parsed.Path, parsed.Path + "?expires=" + parsed.Query().Get("expires"), func() string {
+		query := parsed.Query()
+		signature := query.Get("signature")
+		if signature[0] == '0' {
+			query.Set("signature", "1"+signature[1:])
+		} else {
+			query.Set("signature", "0"+signature[1:])
+		}
+		return parsed.Path + "?" + query.Encode()
+	}()} {
+		response, err := http.Get(server.URL + target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusForbidden {
+			t.Errorf("GET %s status = %d, want 403", target, response.StatusCode)
+		}
 	}
 }
 

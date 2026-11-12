@@ -121,7 +121,7 @@ func TestJPEGSegmentsRejectMalformed(t *testing.T) {
 
 func TestSaveJPEGStoresCleanedFileWithoutReencoding(t *testing.T) {
 	directory := t.TempDir()
-	store, err := NewStore(directory, 1<<20, 1<<20)
+	store, err := NewStore(directory, 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
