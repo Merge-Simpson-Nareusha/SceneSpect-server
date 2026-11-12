@@ -53,10 +53,12 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, nickname, joinC
 	return team, nil
 }
 
-func (r *PostgresRepository) List(ctx context.Context, userID string) ([]model.Team, error) {
+func (r *PostgresRepository) List(ctx context.Context, userID, query string) ([]model.Team, error) {
 	rows, err := r.Pool.Query(ctx, `SELECT t.id,t.name,t.description,t.youtube_url,t.guideline,t.avatar_url,tm.role,
 		(SELECT count(*)::int FROM team_members all_members WHERE all_members.team_id=t.id),tm.sort_order,t.created_at,t.updated_at
-		FROM team_members tm JOIN teams t ON t.id=tm.team_id WHERE tm.user_id=$1 ORDER BY tm.sort_order,t.created_at,t.id`, userID)
+		FROM team_members tm JOIN teams t ON t.id=tm.team_id
+		WHERE tm.user_id=$1 AND ($2='' OR POSITION(LOWER($2) IN LOWER(t.name))>0)
+		ORDER BY tm.sort_order,t.created_at,t.id`, userID, query)
 	if err != nil {
 		return nil, err
 	}

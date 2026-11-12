@@ -13,7 +13,7 @@ import (
 
 type UseCase interface {
 	Create(c context.Context, userID, nickname string, input model.CreateTeam) (model.Team, error)
-	List(context.Context, string) ([]model.Team, error)
+	List(context.Context, string, string) ([]model.Team, error)
 	Get(context.Context, string, string) (model.Team, error)
 	NameAvailable(context.Context, string, string) (bool, error)
 	Update(context.Context, string, string, model.UpdateTeam) (model.Team, error)
@@ -76,7 +76,7 @@ func (h *TeamHandler) List(c *gin.Context) {
 		response.Unauthorized(c)
 		return
 	}
-	teams, err := h.service.List(c.Request.Context(), user.ID)
+	teams, err := h.service.List(c.Request.Context(), user.ID, c.Query("query"))
 	if err != nil {
 		respondError(c, err)
 		return
