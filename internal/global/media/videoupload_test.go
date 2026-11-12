@@ -18,7 +18,7 @@ const testChunkSize = 64 << 10
 
 func newTestVideoUploads(t *testing.T) (*VideoUploads, *Store) {
 	t.Helper()
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20)
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestVideoUploadAbortAndIdleExpiryRemoveFiles(t *testing.T) {
 }
 
 func TestNewVideoUploadsRemovesOnlyStaleTemporaryFiles(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20)
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +358,7 @@ func TestVideoUploadReservesFileSizeOnLinux(t *testing.T) {
 }
 
 func TestVideoUploadSweepRemovesLeftoverFilesButKeepsActiveUploads(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20)
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestVideoChunkWriteWaitsForWriteSlot(t *testing.T) {
 }
 
 func TestSaveVideoWaitsForWriteSlot(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20)
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}

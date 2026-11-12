@@ -29,7 +29,7 @@ func TestByteRateLimiterCapsCombinedThroughput(t *testing.T) {
 }
 
 func TestSetVideoUploadRateZeroDisablesLimit(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 1<<20)
+	store, err := NewStore(t.TempDir(), 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}

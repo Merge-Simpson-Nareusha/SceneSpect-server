@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/middleware"
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/response"
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/tcpconn"
 )
@@ -105,6 +106,11 @@ func (h *Handler) releaseUploadBuffer(buffer *bytes.Buffer) {
 }
 
 func (h *Handler) UploadVideo(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
 	if !setVideoTransferDeadlines(c, true) {
 		return
 	}
@@ -142,8 +148,14 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		respondVideoUploadError(c, err)
 		return
 	}
+	uploadURL, err := h.store.SignUploadURL(videoURL, user.ID)
+	if err != nil {
+		_ = h.store.RemoveURL(videoURL)
+		response.RespondError(c, http.StatusInternalServerError, err)
+		return
+	}
 	c.JSON(http.StatusCreated, gin.H{
-		"url":         videoURL,
+		"url":         uploadURL,
 		"fileName":    part.fileName,
 		"sizeBytes":   size,
 		"contentType": "video/mp4",
@@ -179,6 +191,11 @@ func nextFilePart(reader *multipart.Reader) (*multipart.Part, error) {
 
 func (h *Handler) Serve(c *gin.Context) {
 	filename := c.Param("filename")
+	isVideo := strings.HasSuffix(filename, ".mp4")
+	if isVideo && !h.store.VerifyVideoURL(filename, c.Request.URL.Query()) {
+		response.Forbidden(c)
+		return
+	}
 	path, err := h.store.Path(filename)
 	if err != nil {
 		http.NotFound(c.Writer, c.Request)
@@ -196,7 +213,7 @@ func (h *Handler) Serve(c *gin.Context) {
 		http.NotFound(c.Writer, c.Request)
 		return
 	}
-	if strings.HasSuffix(filename, ".mp4") {
+	if isVideo {
 		if !setVideoTransferDeadlines(c, false) {
 			return
 		}
@@ -207,7 +224,11 @@ func (h *Handler) Serve(c *gin.Context) {
 	} else {
 		c.Header("Content-Type", "image/jpeg")
 	}
-	c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	if isVideo {
+		c.Header("Cache-Control", "private, no-store")
+	} else {
+		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	c.Header("X-Content-Type-Options", "nosniff")
 	http.ServeContent(sendfileWriter{c.Writer}, c.Request, filename, info.ModTime(), file)
 }

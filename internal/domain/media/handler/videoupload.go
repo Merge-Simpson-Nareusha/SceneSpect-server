@@ -100,8 +100,14 @@ func (h *Handler) CompleteVideoUpload(c *gin.Context) {
 		respondChunkedUploadError(c, err)
 		return
 	}
+	uploadURL, err := h.store.SignUploadURL(saved.URL, uploadOwner(c))
+	if err != nil {
+		_ = h.store.RemoveURL(saved.URL)
+		response.RespondError(c, http.StatusInternalServerError, err)
+		return
+	}
 	c.JSON(http.StatusCreated, gin.H{
-		"url":         saved.URL,
+		"url":         uploadURL,
 		"fileName":    saved.FileName,
 		"sizeBytes":   saved.Size,
 		"contentType": "video/mp4",

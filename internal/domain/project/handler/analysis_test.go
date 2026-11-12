@@ -39,11 +39,18 @@ func (s *analysisUseCaseStub) AnalysisReviews(_ context.Context, _, _, status, v
 	return []model.AnalysisReview{}, nil
 }
 
+type analysisTestVideoURLs struct{}
+
+func (analysisTestVideoURLs) SignVideoURL(value string) (string, error) { return value, nil }
+func (analysisTestVideoURLs) NormalizeVideoURL(value, _ string) (string, error) {
+	return value, nil
+}
+
 func newAnalysisTestRouter(useCase *analysisUseCaseStub) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	signedIn := func(c *gin.Context) { c.Set(middleware.UserKey, security.Principal{ID: "user"}) }
-	NewProjectHandler(useCase).Register(router.Group("/api/v1"), signedIn)
+	NewProjectHandler(useCase, analysisTestVideoURLs{}).Register(router.Group("/api/v1"), signedIn)
 	return router
 }
 

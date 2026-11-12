@@ -43,9 +43,19 @@ type UseCase interface {
 	ReviewDeletion(context.Context, string, string, string, bool) error
 }
 
-type ProjectHandler struct{ service UseCase }
+type VideoURLSigner interface {
+	SignVideoURL(string) (string, error)
+	NormalizeVideoURL(string, string) (string, error)
+}
 
-func NewProjectHandler(service UseCase) *ProjectHandler { return &ProjectHandler{service: service} }
+type ProjectHandler struct {
+	service   UseCase
+	videoURLs VideoURLSigner
+}
+
+func NewProjectHandler(service UseCase, videoURLs VideoURLSigner) *ProjectHandler {
+	return &ProjectHandler{service: service, videoURLs: videoURLs}
+}
 
 func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc) {
 	teams := routes.Group("/teams/:teamId", auth)
@@ -92,6 +102,10 @@ func (h *ProjectHandler) Versions(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	if err := h.signVersionURLs(versions); err != nil {
+		respondError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"versions": versions})
 }
 
@@ -103,6 +117,10 @@ func (h *ProjectHandler) Version(c *gin.Context) {
 	}
 	version, err := h.service.Version(c.Request.Context(), user.ID, c.Param("projectId"), c.Param("versionId"))
 	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if err := h.signVersionURL(&version); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -119,8 +137,18 @@ func (h *ProjectHandler) CreateVersion(c *gin.Context) {
 	if !response.BindJSON(c, &input) {
 		return
 	}
+	videoURL, err := h.videoURLs.NormalizeVideoURL(input.VideoURL, user.ID)
+	if err != nil {
+		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+		return
+	}
+	input.VideoURL = videoURL
 	version, err := h.service.CreateVersion(c.Request.Context(), user.ID, c.Param("projectId"), input)
 	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if err := h.signVersionURL(&version); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -154,8 +182,20 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 	if !response.BindJSON(c, &input) {
 		return
 	}
+	if input.VideoURL != nil {
+		videoURL, err := h.videoURLs.NormalizeVideoURL(*input.VideoURL, user.ID)
+		if err != nil {
+			response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+			return
+		}
+		input.VideoURL = &videoURL
+	}
 	project, err := h.service.Create(c.Request.Context(), user.ID, c.Param("teamId"), input)
 	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if err := h.signProjectURL(&project); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -173,6 +213,10 @@ func (h *ProjectHandler) List(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	if err := h.signProjectURLs(projects); err != nil {
+		respondError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"projects": projects})
 }
 
@@ -184,6 +228,10 @@ func (h *ProjectHandler) Get(c *gin.Context) {
 	}
 	project, err := h.service.Get(c.Request.Context(), user.ID, c.Param("projectId"))
 	if err != nil {
+		respondError(c, err)
+		return
+	}
+	if err := h.signProjectURL(&project); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -205,7 +253,50 @@ func (h *ProjectHandler) Update(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	if err := h.signProjectURL(&project); err != nil {
+		respondError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"project": project})
+}
+
+func (h *ProjectHandler) signProjectURL(project *model.Project) error {
+	if project.VideoURL == nil || *project.VideoURL == "" {
+		return nil
+	}
+	signedURL, err := h.videoURLs.SignVideoURL(*project.VideoURL)
+	if err != nil {
+		return err
+	}
+	project.VideoURL = &signedURL
+	return nil
+}
+
+func (h *ProjectHandler) signProjectURLs(projects []model.Project) error {
+	for i := range projects {
+		if err := h.signProjectURL(&projects[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (h *ProjectHandler) signVersionURL(version *model.ProjectVersion) error {
+	signedURL, err := h.videoURLs.SignVideoURL(version.VideoURL)
+	if err != nil {
+		return err
+	}
+	version.VideoURL = signedURL
+	return nil
+}
+
+func (h *ProjectHandler) signVersionURLs(versions []model.ProjectVersion) error {
+	for i := range versions {
+		if err := h.signVersionURL(&versions[i]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (h *ProjectHandler) Delete(c *gin.Context) {
