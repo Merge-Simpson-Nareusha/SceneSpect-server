@@ -1,10 +1,7 @@
 package config
 
 import (
-	"crypto/ecdsa"
-	"crypto/x509"
 	"encoding/base64"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/url"
@@ -18,11 +15,13 @@ type Config struct {
 	Environment, Address, DatabaseURL, RedisURL          string
 	JWTKey, CodeKey                                      []byte
 	Issuer, Audience, WebOrigin, CORSOrigins, APIBaseURL string
+	TrustedProxies                                       []string
 	AccessTTL, RefreshTTL                                time.Duration
 	CookieSecure                                         bool
 	BcryptCost                                           int
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, MailFrom string
 	SMTPInsecure                                         bool
+	DiscordBotToken, DiscordChannelID                    string
 	MediaStorageDir                                      string
 	MediaMaxImageBytes                                   int64
 	MediaMaxVideoBytes                                   int64
@@ -59,6 +58,7 @@ func Load() (Config, error) {
 		APIBaseURL:  env("API_BASE_URL", "http://localhost:8080"), MediaStorageDir: env("MEDIA_STORAGE_DIR", "./uploads"),
 		SMTPHost: os.Getenv("SMTP_HOST"), SMTPPort: env("SMTP_PORT", "587"),
 		SMTPUser: os.Getenv("SMTP_USER"), SMTPPassword: os.Getenv("SMTP_PASSWORD"), MailFrom: os.Getenv("MAIL_FROM"),
+		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
 		OAuth: OAuthConfig{
 			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
 			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
@@ -67,6 +67,9 @@ func Load() (Config, error) {
 		},
 	}
 	var err error
+	if c.TrustedProxies, err = parseTrustedProxies(os.Getenv("TRUSTED_PROXIES")); err != nil {
+		return c, err
+	}
 	if c.JWTKey, err = secret("JWT_SECRET"); err != nil {
 		return c, err
 	}
@@ -100,6 +103,9 @@ func Load() (Config, error) {
 	if c.DatabaseURL == "" || c.RedisURL == "" || c.SMTPHost == "" || c.MailFrom == "" {
 		return c, errors.New("DATABASE_URL, REDIS_URL, SMTP_HOST and MAIL_FROM are required")
 	}
+	if err = validateDiscordSignupConfig(&c); err != nil {
+		return c, err
+	}
 	if err = validateCORSOrigins(c.CORSOrigins); err != nil {
 		return c, err
 	}
@@ -121,68 +127,6 @@ func Load() (Config, error) {
 		return c, errors.New("production requires secure cookies, HTTPS WEB_ORIGIN, CORS_ORIGINS and API_BASE_URL, and SMTP STARTTLS")
 	}
 	return c, nil
-}
-
-func validateCORSOrigins(raw string) error {
-	if strings.TrimSpace(raw) == "" {
-		return errors.New("CORS_ORIGINS must contain at least one exact http(s) origin")
-	}
-	for _, candidate := range strings.Split(raw, ",") {
-		candidate = strings.TrimSpace(candidate)
-		u, err := url.Parse(candidate)
-		if candidate == "" || err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return errors.New("CORS_ORIGINS must be a comma-separated list of exact http(s) origins without trailing slashes")
-		}
-	}
-	return nil
-}
-
-func corsOriginsAreHTTPS(raw string) bool {
-	for _, candidate := range strings.Split(raw, ",") {
-		u, err := url.Parse(strings.TrimSpace(candidate))
-		if err != nil || u.Scheme != "https" {
-			return false
-		}
-	}
-	return true
-}
-
-func validateOAuthConfig(config *OAuthConfig) error {
-	if (config.Google.ClientID == "") != (config.Google.ClientSecret == "") {
-		return errors.New("OAUTH_GOOGLE_CLIENT_ID and OAUTH_GOOGLE_CLIENT_SECRET must be configured together")
-	}
-	if (config.Kakao.ClientID == "") != (config.Kakao.ClientSecret == "") {
-		return errors.New("OAUTH_KAKAO_CLIENT_ID and OAUTH_KAKAO_CLIENT_SECRET must be configured together")
-	}
-	if config.X.ClientSecret != "" && config.X.ClientID == "" {
-		return errors.New("OAUTH_X_CLIENT_ID is required when OAUTH_X_CLIENT_SECRET is set")
-	}
-	appleSet := config.Apple.ClientID != "" || config.Apple.TeamID != "" || config.Apple.KeyID != "" || os.Getenv("OAUTH_APPLE_PRIVATE_KEY_B64") != ""
-	if appleSet {
-		if config.Apple.ClientID == "" || config.Apple.TeamID == "" || config.Apple.KeyID == "" {
-			return errors.New("Apple OAuth requires OAUTH_APPLE_CLIENT_ID, OAUTH_APPLE_TEAM_ID and OAUTH_APPLE_KEY_ID")
-		}
-		key, err := base64.StdEncoding.DecodeString(os.Getenv("OAUTH_APPLE_PRIVATE_KEY_B64"))
-		if err != nil || len(key) == 0 {
-			return errors.New("OAUTH_APPLE_PRIVATE_KEY_B64 must contain a base64-encoded PEM private key")
-		}
-		block, _ := pem.Decode(key)
-		if block == nil {
-			return errors.New("OAUTH_APPLE_PRIVATE_KEY_B64 does not contain a PEM private key")
-		}
-		var privateKey *ecdsa.PrivateKey
-		if parsed, parseErr := x509.ParsePKCS8PrivateKey(block.Bytes); parseErr == nil {
-			privateKey, _ = parsed.(*ecdsa.PrivateKey)
-		}
-		if privateKey == nil {
-			privateKey, err = x509.ParseECPrivateKey(block.Bytes)
-		}
-		if err != nil || privateKey == nil || privateKey.Curve.Params().BitSize != 256 {
-			return errors.New("Apple OAuth private key must be a P-256 EC private key")
-		}
-		config.Apple.PrivateKeyPEM = key
-	}
-	return nil
 }
 
 // # 필수 비밀 설정 조회 기능
