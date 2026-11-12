@@ -15,6 +15,7 @@ type Config struct {
 	Environment, Address, DatabaseURL, RedisURL          string
 	JWTKey, CodeKey                                      []byte
 	Issuer, Audience, WebOrigin, CORSOrigins, APIBaseURL string
+	PasswordResetPageURL                                 string
 	TrustedProxies                                       []string
 	AccessTTL, RefreshTTL                                time.Duration
 	CookieSecure                                         bool
@@ -22,6 +23,7 @@ type Config struct {
 	SMTPHost, SMTPPort, SMTPUser, SMTPPassword, MailFrom string
 	SMTPInsecure                                         bool
 	DiscordBotToken, DiscordChannelID                    string
+	DiscordPasswordResetChannelID                        string
 	MediaStorageDir                                      string
 	MediaMaxImageBytes                                   int64
 	MediaMaxVideoBytes                                   int64
@@ -55,11 +57,13 @@ func Load() (Config, error) {
 		Environment: env("APP_ENV", "development"), Address: env("HTTP_ADDR", ":8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"),
 		Issuer: "scenespect-api", Audience: "scenespect-web", WebOrigin: webOrigin,
-		CORSOrigins: env("CORS_ORIGINS", webOrigin),
-		APIBaseURL:  env("API_BASE_URL", "http://localhost:8080"), MediaStorageDir: env("MEDIA_STORAGE_DIR", "./uploads"),
+		PasswordResetPageURL: env("PASSWORD_RESET_PAGE_URL", strings.TrimRight(webOrigin, "/")+"/password/reset"),
+		CORSOrigins:          env("CORS_ORIGINS", webOrigin),
+		APIBaseURL:           env("API_BASE_URL", "http://localhost:8080"), MediaStorageDir: env("MEDIA_STORAGE_DIR", "./uploads"),
 		SMTPHost: os.Getenv("SMTP_HOST"), SMTPPort: env("SMTP_PORT", "587"),
 		SMTPUser: os.Getenv("SMTP_USER"), SMTPPassword: os.Getenv("SMTP_PASSWORD"), MailFrom: os.Getenv("MAIL_FROM"),
 		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
+		DiscordPasswordResetChannelID: os.Getenv("DISCORD_PASSWORD_RESET_CHANNEL_ID"),
 		OAuth: OAuthConfig{
 			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
 			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
@@ -110,7 +114,7 @@ func Load() (Config, error) {
 	if c.DatabaseURL == "" || c.RedisURL == "" || c.SMTPHost == "" || c.MailFrom == "" {
 		return c, errors.New("DATABASE_URL, REDIS_URL, SMTP_HOST and MAIL_FROM are required")
 	}
-	if err = validateDiscordSignupConfig(&c); err != nil {
+	if err = validateDiscordDeliveryConfig(&c); err != nil {
 		return c, err
 	}
 	if err = validateCORSOrigins(c.CORSOrigins); err != nil {
@@ -122,6 +126,9 @@ func Load() (Config, error) {
 	}
 	if c.Environment != "development" && c.Environment != "test" && c.Environment != "production" {
 		return c, errors.New("APP_ENV must be development, test or production")
+	}
+	if err = validatePasswordResetPageURL(c.PasswordResetPageURL, c.Environment == "production"); err != nil {
+		return c, err
 	}
 	apiURL, err := url.Parse(c.APIBaseURL)
 	if err != nil || apiURL.Host == "" || apiURL.User != nil || apiURL.RawQuery != "" || apiURL.Fragment != "" || apiURL.Path != "" || (apiURL.Scheme != "http" && apiURL.Scheme != "https") {
