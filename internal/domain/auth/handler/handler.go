@@ -21,6 +21,7 @@ const refreshCookie = "scenespect_refresh"
 type UseCase interface {
 	Terms(context.Context) ([]model.Term, error)
 	StartSignup(context.Context, string, string) (model.SignupStartResult, error)
+	UpdateSignupEmail(context.Context, string, string, string) (model.SignupStartResult, error)
 	SetSignupPassword(context.Context, string, string, string) error
 	SendSignupCode(context.Context, string, string) (model.VerificationResult, error)
 	VerifySignupCode(context.Context, string, string) error
