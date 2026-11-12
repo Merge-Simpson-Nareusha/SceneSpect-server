@@ -49,6 +49,10 @@ func main() {
 	defer redisClient.Close()
 
 	sender := buildMailSender(cfg)
+	if cfg.DiscordBotToken != "" {
+		discordSender := mailer.NewDiscordSignupVerification(cfg.DiscordBotToken, cfg.DiscordChannelID)
+		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: discordSender}
+	}
 	tokenManager := security.TokenManager{Key: cfg.JWTKey, Issuer: cfg.Issuer, Audience: cfg.Audience, TTL: cfg.AccessTTL}
 	authRepository := authrepository.NewPostgresAuthRepository(postgres)
 	ephemeral := redisdb.Ephemeral{Client: redisClient}
@@ -62,7 +66,11 @@ func main() {
 		log.Fatal(err)
 	}
 	mediaHandler := mediahandler.NewHandler(mediaStore)
-	server := newHTTPServer(cfg.Address, newRouter(authHandler, teamHandler, projectHandler, mediaHandler))
+	router := newRouter(authHandler, teamHandler, projectHandler, mediaHandler)
+	if err = router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatal(err)
+	}
+	server := newHTTPServer(cfg.Address, router)
 
 	go serve(server, stop)
 	<-ctx.Done()
