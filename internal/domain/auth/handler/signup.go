@@ -67,6 +67,25 @@ func (h *AuthHandler) SignupStart(c *gin.Context) {
 	})
 }
 
+// SignupEmailUpdate changes the address of a signup that has not verified its email yet
+// (before or after the password is saved).
+func (h *AuthHandler) SignupEmailUpdate(c *gin.Context) {
+	var request signupEmailUpdateRequest
+	if !response.BindJSON(c, &request) {
+		return
+	}
+	result, err := h.service.UpdateSignupEmail(c.Request.Context(), request.SignupSessionID, request.Email, requestIP(c))
+	if err != nil {
+		respondError(c, statusFor(err), err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"signupSessionId": result.SignupSessionID,
+		"email":           result.Email,
+		"nickname":        result.Nickname,
+	})
+}
+
 // # 가입 비밀번호 설정 요청 처리 기능
 func (h *AuthHandler) SignupPassword(c *gin.Context) {
 	var request passwordRequest
