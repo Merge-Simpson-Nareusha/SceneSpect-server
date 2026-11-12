@@ -68,11 +68,11 @@ func main() {
 	oauthService := authservice.NewOAuthService(authRepository, ephemeral, authService, tokenManager, cfg.RefreshTTL, cfg)
 	authHandler := authhandler.NewHandlerWithOAuth(authService, oauthService, cfg)
 	teamHandler := teamhandler.NewTeamHandler(teamservice.NewTeamService(teamrepository.NewPostgresRepository(postgres)))
-	projectHandler := projecthandler.NewProjectHandler(projectservice.NewProjectService(projectrepository.NewPostgresRepository(postgres)))
-	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes, cfg.MediaMaxVideoBytes)
+	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes, cfg.MediaMaxVideoBytes, cfg.JWTKey)
 	if err != nil {
 		log.Fatal(err)
 	}
+	projectHandler := projecthandler.NewProjectHandler(projectservice.NewProjectService(projectrepository.NewPostgresRepository(postgres)), mediaStore)
 	videoUploadMiB := cfg.MediaVideoUploadMiBPerSecond
 	if videoUploadMiB < 0 {
 		videoUploadMiB = media.AutoVideoUploadMiBPerSecond()

@@ -2,6 +2,8 @@ package media
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"image"
 	_ "image/jpeg" // image.DecodeConfig가 JPEG·PNG 헤더를 읽도록 등록합니다.
@@ -26,13 +28,14 @@ type Store struct {
 	directory     string
 	maxBytes      int64
 	maxVideoBytes int64
+	signingKey    []byte
 	// videoRate가 nil이 아니면 모든 영상 업로드의 디스크 쓰기 속도 합계를 제한합니다.
 	videoRate *byteRateLimiter
 }
 
-func NewStore(directory string, maxBytes, maxVideoBytes int64) (*Store, error) {
-	if directory == "" || maxBytes <= 0 || maxVideoBytes <= 0 {
-		return nil, errors.New("media storage directory and size limits are required")
+func NewStore(directory string, maxBytes, maxVideoBytes int64, signingSecret []byte) (*Store, error) {
+	if directory == "" || maxBytes <= 0 || maxVideoBytes <= 0 || len(signingSecret) < 32 {
+		return nil, errors.New("media storage directory, size limits and a 32-byte signing secret are required")
 	}
 	if err := os.MkdirAll(directory, 0o750); err != nil {
 		return nil, err
@@ -41,10 +44,13 @@ func NewStore(directory string, maxBytes, maxVideoBytes int64) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	deriver := hmac.New(sha256.New, signingSecret)
+	_, _ = deriver.Write([]byte("SceneSpect media video URL signing v1"))
 	return &Store{
 		directory:     absolute,
 		maxBytes:      maxBytes,
 		maxVideoBytes: maxVideoBytes,
+		signingKey:    deriver.Sum(nil),
 	}, nil
 }
 

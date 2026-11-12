@@ -15,6 +15,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/middleware"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/security"
 )
 
 const testVideoChunkSize = 64 << 10
@@ -22,7 +24,7 @@ const testVideoChunkSize = 64 << 10
 func newChunkedUploadServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	store, err := media.NewStore(t.TempDir(), 1<<20, 4<<20)
+	store, err := media.NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +33,11 @@ func newChunkedUploadServer(t *testing.T) *httptest.Server {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	handler.Register(router, router.Group("/api/v1"), func(c *gin.Context) { c.Next() })
+	testUser := func(c *gin.Context) {
+		c.Set(middleware.UserKey, security.Principal{ID: "test-user"})
+		c.Next()
+	}
+	handler.Register(router, router.Group("/api/v1"), testUser)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	return server
@@ -158,12 +164,16 @@ func TestChunkedVideoUploadErrors(t *testing.T) {
 func newVideoTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	store, err := media.NewStore(t.TempDir(), 1<<20, 1<<20)
+	store, err := media.NewStore(t.TempDir(), 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	router := gin.New()
-	NewHandler(store).Register(router, router.Group("/api/v1"), func(c *gin.Context) { c.Next() })
+	testUser := func(c *gin.Context) {
+		c.Set(middleware.UserKey, security.Principal{ID: "test-user"})
+		c.Next()
+	}
+	NewHandler(store).Register(router, router.Group("/api/v1"), testUser)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	return server
