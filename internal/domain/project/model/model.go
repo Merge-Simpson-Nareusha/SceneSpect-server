@@ -41,6 +41,7 @@ type Project struct {
 	Name         string      `json:"name"`
 	Description  string      `json:"description"`
 	ThumbnailURL *string     `json:"thumbnailUrl,omitempty"`
+	VideoURL     *string     `json:"videoUrl,omitempty"`
 	Visibility   Visibility  `json:"visibility"`
 	CreatedBy    string      `json:"createdBy"`
 	AccessLevel  AccessLevel `json:"accessLevel"`
@@ -52,6 +53,7 @@ type CreateProject struct {
 	Name         string     `json:"name" binding:"required"`
 	Description  string     `json:"description"`
 	ThumbnailURL *string    `json:"thumbnailUrl"`
+	VideoURL     *string    `json:"videoUrl"`
 	Visibility   Visibility `json:"visibility"`
 }
 
