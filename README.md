@@ -40,6 +40,7 @@ Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주�
 | 프로젝트 권한·접근 요청 | GET, PUT, DELETE, POST | `/api/v1/projects/{projectId}/members`, `/permissions/{userId}`, `/access-requests` |
 | 프로젝트 삭제 요청·검토 | POST, GET, PATCH | `/api/v1/projects/{projectId}/delete-requests`, `/api/v1/teams/{teamId}/project-delete-requests` |
 | 이미지·영상 업로드 및 조회 | POST, GET | `/api/v1/media/images`, `/api/v1/media/videos`, `/media/{filename}` |
+| 영상 분할 업로드 | POST, PUT, GET, DELETE | `/api/v1/media/videos/uploads`, `/uploads/{uploadId}/chunks/{index}`, `/uploads/{uploadId}/complete` |
 
 세부 요청·응답 형식과 상태 코드는 Swagger UI에서 확인할 수 있습니다.
 
@@ -64,7 +65,9 @@ Access Token은 짧은 만료 시간을 가지며, Refresh Token 원문 대신 �
 
 프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 프로젝트 영상은 `POST /api/v1/media/videos`에 MP4 파일을 업로드하고, 응답의 `url`을 팀 프로젝트 생성 요청의 `videoUrl`에 전달합니다. 영상은 메모리에 올리지 않고 파일로 스트리밍 저장하며 재생 시 브라우저 Range 요청을 지원합니다.
 
-Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 90 MiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 90 MiB까지 조정할 수 있습니다. Cloudflare 기본 업로드 한도보다 낮게 설정되어 있으며, 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 업로드 URL은 UUID 기반 공개 미디어 경로이므로 URL을 가진 사용자는 영상을 조회할 수 있습니다.
+큰 영상은 분할 업로드를 권장합니다. `POST /api/v1/media/videos/uploads`에 `{"fileName": "clip.mp4", "sizeBytes": 전체 크기}`를 보내면 `uploadId`, `chunkSizeBytes`(8 MiB), `chunkCount`를 받습니다. 영상을 `chunkSizeBytes` 단위로 잘라 `PUT /api/v1/media/videos/uploads/{uploadId}/chunks/{index}`(0부터)에 본문 그대로(`application/octet-stream`, `Content-Length`는 조각 길이) 보내고, 모두 보낸 뒤 `POST /api/v1/media/videos/uploads/{uploadId}/complete`를 호출하면 단일 업로드와 같은 응답(`url` 등)을 받습니다. 조각은 순서와 관계없이 동시에 보낼 수 있습니다. 영상당 2개를 동시에 보내면 지연이 큰 망에서도 영상 하나의 전송 속도가 연결 하나의 한계를 넘지만, 서버는 진행 중인 조각 요청마다 메모리를 약 1.5 MB(소켓 버퍼와 읽기 버퍼) 쓰므로 그 이상은 권장하지 않습니다. 서버는 조각을 받는 즉시 최종 파일의 제 위치에 쓰므로 완료 때 다시 합치는 비용이 없습니다. 조각 요청이 몇 초 동안 진행되지 않거나 실패하면 그 조각만 새 연결로 다시 보내면 됩니다(같은 번호는 덮어씁니다). 끊긴 업로드는 `GET /api/v1/media/videos/uploads/{uploadId}`의 `missingChunks`로 남은 조각만 보내 이어 갈 수 있고, `DELETE`로 취소합니다. 1시간 동안 조각이 오지 않은 업로드는 삭제됩니다. 조각마다 요청이 따로 가므로 프록시의 요청 본문 크기 제한(Cloudflare 무료 플랜 100 MB 등)에도 걸리지 않습니다. 진행 상태는 서버 메모리에 있어, 서버를 여러 대 운영하면 같은 업로드의 요청이 같은 서버로 가야 하고 서버를 재시작하면 진행 중인 업로드는 처음부터 다시 보내야 합니다.
+
+Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 2 GiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 2 GiB까지 조정할 수 있습니다. 영상 업로드 전체 저장 속도는 기본값(`auto`)에서 사용 가능한 CPU 코어당 512 MiB/s로 제한되어 영상 업로드가 CPU의 약 25~50%를 넘지 않습니다. Docker Compose는 앱 컨테이너에 `cpus: 2`를 지정하므로 기본 상한은 1024 MiB/s입니다(서버 코어 수에 맞게 조정하세요). Docker에서 `cpus` 제한을 두면 그 코어 수로 계산하며, `MEDIA_VIDEO_UPLOAD_MIB_PER_SEC`에 MiB/s 값을 직접 넣거나 0으로 해제할 수 있습니다. JPEG·PNG 이미지는 다시 인코딩하지 않고 EXIF·XMP·IPTC·텍스트·주석 등 메타데이터와 파일 끝에 덧붙은 데이터만 제거해 원본 화질 그대로 저장합니다(색 프로필은 유지, 애니메이션 PNG는 첫 이미지만 저장). Cloudflare Tunnel을 경유하는 경우 Cloudflare 측 요청 본문 제한이 별도로 적용될 수 있습니다. 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 업로드 URL은 UUID 기반 공개 미디어 경로이므로 URL을 가진 사용자는 영상을 조회할 수 있습니다.
 
 ## 패키지 구조
 

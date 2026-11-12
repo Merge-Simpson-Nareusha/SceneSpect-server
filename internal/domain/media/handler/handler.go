@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -15,17 +17,33 @@ import (
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/response"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/tcpconn"
 )
 
-type Handler struct{ store *media.Store }
+type Handler struct {
+	store   *media.Store
+	uploads *media.VideoUploads
+}
 
 const videoTransferTimeout = 10 * time.Minute
 
-func NewHandler(store *media.Store) *Handler { return &Handler{store: store} }
+func NewHandler(store *media.Store) *Handler {
+	uploads, err := media.NewVideoUploads(store, media.DefaultVideoChunkBytes)
+	if err != nil {
+		panic(err) // 조각 크기 상수가 4KB 배수가 아닐 때만 실패합니다.
+	}
+	return &Handler{store: store, uploads: uploads}
+}
 
 func (h *Handler) Register(router *gin.Engine, api *gin.RouterGroup, auth gin.HandlerFunc) {
 	api.POST("/media/images", auth, h.Upload)
 	api.POST("/media/videos", auth, h.UploadVideo)
+	// 분할 업로드: 큰 영상을 조각으로 나눠 보내고, 멈추거나 끊긴 조각만 다시 보냅니다(videoupload.go).
+	api.POST("/media/videos/uploads", auth, h.StartVideoUpload)
+	api.GET("/media/videos/uploads/:uploadId", auth, h.VideoUploadStatus)
+	api.PUT("/media/videos/uploads/:uploadId/chunks/:index", auth, h.PutVideoChunk)
+	api.POST("/media/videos/uploads/:uploadId/complete", auth, h.CompleteVideoUpload)
+	api.DELETE("/media/videos/uploads/:uploadId", auth, h.AbortVideoUpload)
 	router.GET("/media/:filename", h.Serve)
 }
 
@@ -64,7 +82,7 @@ func (h *Handler) Upload(c *gin.Context) {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	imageURL, err := h.store.Save(c.Request.Context(), buffer.Bytes())
+	imageURL, err := h.store.Save(buffer.Bytes())
 	if err != nil {
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 		return
@@ -96,44 +114,53 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
-	multipartReader, err := c.Request.MultipartReader()
-	if err != nil {
-		respondMultipartError(c, err)
-		return
-	}
-	part, err := multipartReader.NextPart()
-	if err != nil {
-		respondMultipartError(c, err)
-		return
-	}
-	if part.FormName() != "file" || part.FileName() == "" {
-		_ = part.Close()
+	boundary, ok := multipartBoundary(c.Request)
+	if !ok {
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 		return
 	}
+	// 소켓은 1MB 읽기 버퍼로 읽고, 파일 내용은 이 버퍼에서 복사 없이 바로 디스크에 씁니다(O_DIRECT).
+	var body io.Reader = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
+	if batched := newLowWaterReader(body, tcpconn.FromContext(c.Request.Context()), c.Request.ContentLength); batched != nil {
+		defer batched.reset()
+		body = batched
+	}
+	bodyReader := videoBodyReaders.Get().(*bufio.Reader)
+	bodyReader.Reset(body)
+	defer func() {
+		bodyReader.Reset(nil)
+		videoBodyReaders.Put(bodyReader)
+	}()
+	part, err := readVideoPart(bodyReader, boundary)
+	if err != nil {
+		respondVideoUploadError(c, err)
+		return
+	}
+	// 파트 뒤에 다른 파트가 있거나 본문이 잘리면 WriteTo가 오류를 돌려주고, SaveVideo는 파일을 남기지 않습니다.
 	videoURL, size, err := h.store.SaveVideo(part)
-	closeErr := part.Close()
 	if err != nil {
-		respondVideoStoreError(c, err)
+		respondVideoUploadError(c, err)
 		return
 	}
-	if closeErr != nil {
-		_ = h.store.RemoveURL(videoURL)
-		respondMultipartError(c, closeErr)
-		return
+	c.JSON(http.StatusCreated, gin.H{
+		"url":         videoURL,
+		"fileName":    part.fileName,
+		"sizeBytes":   size,
+		"contentType": "video/mp4",
+	})
+}
+
+// videoBodyReaders는 영상 본문 읽기 버퍼(1MB)를 재사용합니다. 크게 읽을수록 읽기 시스템 콜과
+// 경계 검색 호출이 줄어 CPU를 덜 씁니다(256KB 대비 컨테이너 간 측정에서 1GiB당 CPU 약 20% 감소, 업로드당 메모리 +0.75MB).
+var videoBodyReaders = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 1<<20) }}
+
+// multipartBoundary는 http.Request.MultipartReader와 같은 조건으로 multipart/form-data 경계를 꺼냅니다.
+func multipartBoundary(request *http.Request) (string, bool) {
+	mediaType, params, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
+		return "", false
 	}
-	if extraPart, err := multipartReader.NextPart(); err == nil {
-		_ = extraPart.Close()
-		_ = h.store.RemoveURL(videoURL)
-		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
-		return
-	} else if !errors.Is(err, io.EOF) {
-		_ = h.store.RemoveURL(videoURL)
-		respondMultipartError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"url": videoURL, "sizeBytes": size, "contentType": "video/mp4"})
+	return params["boundary"], true
 }
 
 // nextFilePart는 FormFile과 같이 다른 필드는 건너뛰고 첫 번째 "file" 파일 파트를 반환합니다.
@@ -226,11 +253,13 @@ func respondMultipartError(c *gin.Context, err error) {
 	response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 }
 
-func respondVideoStoreError(c *gin.Context, err error) {
+func respondVideoUploadError(c *gin.Context, err error) {
+	var maxBytesError *http.MaxBytesError
 	switch {
-	case errors.Is(err, media.ErrVideoTooLarge):
+	case errors.Is(err, media.ErrVideoTooLarge), errors.As(err, &maxBytesError):
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
-	case errors.Is(err, media.ErrInvalidVideo):
+	case errors.Is(err, media.ErrInvalidVideo), errors.Is(err, errMalformedMultipart),
+		errors.Is(err, errNoVideoFilePart), errors.Is(err, io.ErrUnexpectedEOF):
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 	default:
 		response.RespondError(c, http.StatusInternalServerError, err)
