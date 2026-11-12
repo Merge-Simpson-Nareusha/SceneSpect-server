@@ -205,25 +205,31 @@ func (r *PostgresRepository) ReviewRequest(ctx context.Context, actorID, teamID,
 }
 
 func (r *PostgresRepository) Members(ctx context.Context, actorID, teamID string) ([]model.Member, error) {
-	if _, err := r.Get(ctx, actorID, teamID); err != nil {
-		return nil, err
-	}
+	// 팀원 목록에는 요청자 자신도 포함되므로, 별도 권한 조회 없이 결과에 요청자가 있는지로 팀원 여부를 확인합니다.
 	rows, err := r.Pool.Query(ctx, `SELECT tm.user_id,tm.nickname,COALESCE(u.avatar_url,''),tm.role,tm.warning_count,tm.can_create_projects,tm.joined_at
 		FROM team_members tm JOIN users u ON u.id=tm.user_id WHERE tm.team_id=$1
 		ORDER BY CASE tm.role WHEN 'LEADER' THEN 0 WHEN 'DEPUTY' THEN 1 ELSE 2 END,tm.joined_at,tm.user_id`, teamID)
 	if err != nil {
-		return nil, err
+		return nil, normalizeError(err)
 	}
 	defer rows.Close()
 	members := make([]model.Member, 0)
+	isMember := false
 	for rows.Next() {
 		var member model.Member
 		if err := rows.Scan(&member.UserID, &member.Nickname, &member.AvatarURL, &member.Role, &member.WarningCount, &member.CanCreateProjects, &member.JoinedAt); err != nil {
 			return nil, err
 		}
+		isMember = isMember || member.UserID == actorID
 		members = append(members, member)
 	}
-	return members, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, normalizeError(err)
+	}
+	if !isMember {
+		return nil, model.ErrNotFound
+	}
+	return members, nil
 }
 
 func (r *PostgresRepository) SetRole(ctx context.Context, actorID, teamID, targetID string, role model.Role) error {
@@ -330,22 +336,21 @@ func (r *PostgresRepository) WarnMember(ctx context.Context, actorID, teamID, ta
 	return count, normalizeError(err)
 }
 
+// Reorder는 팀 개수만큼 UPDATE를 반복하지 않고 배열을 한 번에 전달해 단일 쿼리로 정렬 순서를 저장합니다.
+// 하나라도 소속되지 않은 팀이 있으면 아무 행도 바꾸지 않도록 같은 문장 안에서 개수를 먼저 확인합니다.
+// (서비스에서 중복 ID를 거부하므로 개수가 같으면 모든 팀에 소속된 것입니다.)
 func (r *PostgresRepository) Reorder(ctx context.Context, userID string, teamIDs []string) error {
-	tx, err := r.Pool.Begin(ctx)
+	tag, err := r.Pool.Exec(ctx, `UPDATE team_members tm SET sort_order=o.position-1
+		FROM unnest($2::uuid[]) WITH ORDINALITY AS o(team_id,position)
+		WHERE tm.user_id=$1 AND tm.team_id=o.team_id
+		AND (SELECT count(*) FROM team_members m WHERE m.user_id=$1 AND m.team_id=ANY($2::uuid[]))=cardinality($2::uuid[])`, userID, teamIDs)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
-	for index, teamID := range teamIDs {
-		tag, err := tx.Exec(ctx, `UPDATE team_members SET sort_order=$1 WHERE user_id=$2 AND team_id=$3`, index, userID, teamID)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return model.ErrNotFound
-		}
+	if tag.RowsAffected() != int64(len(teamIDs)) {
+		return model.ErrNotFound
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (r *PostgresRepository) requireManager(ctx context.Context, userID, teamID string) error {

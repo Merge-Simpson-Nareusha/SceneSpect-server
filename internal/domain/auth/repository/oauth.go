@@ -90,11 +90,9 @@ func (r *PostgresAuthRepository) CreateOAuthUserWithTerms(ctx context.Context, p
 			return model.User{}, err
 		}
 
-		for _, term := range terms {
-			if _, err = tx.Exec(ctx, `INSERT INTO user_terms(user_id,term_id,accepted) VALUES($1,$2,$3)`, current.ID, term.ID, accepted[term.ID]); err != nil {
-				_ = tx.Rollback(ctx)
-				return model.User{}, err
-			}
+		if err = insertUserTerms(ctx, tx, current.ID, terms, accepted); err != nil {
+			_ = tx.Rollback(ctx)
+			return model.User{}, err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO oauth_accounts(provider,provider_user_id,user_id) VALUES($1,$2,$3)`, provider, providerUserID, current.ID); err != nil {
 			_ = tx.Rollback(ctx)
@@ -115,7 +113,7 @@ func (r *PostgresAuthRepository) CreateOAuthUserWithTerms(ctx context.Context, p
 }
 
 func (r *PostgresAuthRepository) validateConsents(ctx context.Context, consents []model.Consent) ([]model.Term, map[string]bool, error) {
-	terms, err := r.Terms(ctx)
+	terms, err := r.termRequirements(ctx)
 	if err != nil {
 		return nil, nil, err
 	}

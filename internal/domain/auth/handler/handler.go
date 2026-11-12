@@ -52,7 +52,7 @@ type AuthHandler struct {
 	oauth        OAuthUseCase
 	cookieSecure bool
 	webOrigin    string
-	corsOrigins  string
+	corsOrigins  map[string]struct{}
 	apiBaseURL   string
 }
 
@@ -67,7 +67,7 @@ func NewHandlerWithOAuth(authService UseCase, oauthService OAuthUseCase, cfg con
 		oauth:        oauthService,
 		cookieSecure: cfg.CookieSecure,
 		webOrigin:    cfg.WebOrigin,
-		corsOrigins:  cfg.CORSOrigins,
+		corsOrigins:  parseCORSOrigins(cfg.CORSOrigins, cfg.WebOrigin),
 		apiBaseURL:   cfg.APIBaseURL,
 	}
 }
@@ -88,7 +88,7 @@ func (h *AuthHandler) CORS() gin.HandlerFunc {
 		origin := c.GetHeader("Origin")
 		oauthCallback := strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/oauth/") && strings.HasSuffix(c.Request.URL.Path, "/callback")
 		apiOrigin := origin != "" && origin == h.apiBaseURL
-		webOrigin := origin != "" && isCORSOriginAllowed(origin, h.corsOrigins, h.webOrigin)
+		_, webOrigin := h.corsOrigins[origin] // 빈 origin은 맵에 들어가지 않습니다.
 		if origin != "" && !webOrigin && !apiOrigin && !oauthCallback {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "origin is not allowed"})
 			return
@@ -108,16 +108,18 @@ func (h *AuthHandler) CORS() gin.HandlerFunc {
 	}
 }
 
-func isCORSOriginAllowed(origin, configuredOrigins, fallbackOrigin string) bool {
+// parseCORSOrigins는 허용 origin 목록을 시작 시 한 번만 파싱해 요청마다 문자열을 분할하지 않도록 합니다.
+func parseCORSOrigins(configuredOrigins, fallbackOrigin string) map[string]struct{} {
 	if configuredOrigins == "" {
 		configuredOrigins = fallbackOrigin
 	}
+	origins := make(map[string]struct{})
 	for _, candidate := range strings.Split(configuredOrigins, ",") {
-		if candidate = strings.TrimSpace(candidate); candidate != "" && origin == candidate {
-			return true
+		if candidate = strings.TrimSpace(candidate); candidate != "" {
+			origins[candidate] = struct{}{}
 		}
 	}
-	return false
+	return origins
 }
 
 // # Refresh Token 쿠키 설정 기능
