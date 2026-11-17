@@ -89,7 +89,8 @@ func (h *AuthHandler) CORS() gin.HandlerFunc {
 		origin := c.GetHeader("Origin")
 		oauthCallback := strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/oauth/") && strings.HasSuffix(c.Request.URL.Path, "/callback")
 		apiOrigin := origin != "" && origin == h.apiBaseURL
-		_, webOrigin := h.corsOrigins[origin] // 빈 origin은 맵에 들어가지 않습니다.
+		_, configuredWebOrigin := h.corsOrigins[origin]
+        webOrigin := configuredWebOrigin || (origin != "" && origin == h.webOrigin)
 		if origin != "" && !webOrigin && !apiOrigin && !oauthCallback {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "origin is not allowed"})
 			return
