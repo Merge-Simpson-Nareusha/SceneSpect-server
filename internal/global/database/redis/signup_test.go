@@ -113,3 +113,34 @@ func TestChangeSignupEmailRejectsVerifiedOrExpiredSession(t *testing.T) {
 		t.Fatal("expired session was recreated without TTL")
 	}
 }
+
+func TestSignupCodeMustMatchCurrentEmail(t *testing.T) {
+	e := testEphemeral(t)
+	ctx := context.Background()
+	id := newTestSignup(t, e)
+	if err := e.SetPassword(ctx, id, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	email := id + "@example.test"
+	if err := e.ChangeSignupEmail(ctx, id, email, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SaveCode(ctx, id, "old@example.dev", "old-code"); !errors.Is(err, response.ErrState) {
+		t.Fatalf("SaveCode for previous address = %v, want ErrState", err)
+	}
+	if err := e.Client.Set(ctx, verifyKey(id), "legacy-code", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.VerifyCode(ctx, id, "legacy-code"); !errors.Is(err, response.ErrCode) {
+		t.Fatalf("VerifyCode for an unbound code = %v, want ErrCode", err)
+	}
+	if err := e.SaveCode(ctx, id, email, "current-code"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.VerifyCode(ctx, id, "current-code"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := e.Signup(ctx, id, "verified"); err != nil || data.Email != email {
+		t.Fatalf("verified signup = %+v, %v", data, err)
+	}
+}
