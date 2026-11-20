@@ -9,7 +9,7 @@ import (
 )
 
 func TestSignedVideoURLsBindUploadsAndProtectPlayback(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(t.TempDir(), 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestSignedVideoURLsBindUploadsAndProtectPlayback(t *testing.T) {
 }
 
 func TestNewStoreRequiresSigningSecret(t *testing.T) {
-	if _, err := NewStore(t.TempDir(), 1<<20, 1<<20, []byte("too-short")); err == nil {
+	if _, err := NewStore(t.TempDir(), 1<<20, 1<<20, []byte("too-short"), nil); err == nil {
 		t.Fatal("NewStore accepted a short signing secret")
 	}
 }

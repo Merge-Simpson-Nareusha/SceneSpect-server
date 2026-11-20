@@ -23,7 +23,7 @@ import (
 func newMediaTestRouter(t *testing.T, maxImageBytes int64) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	store, err := media.NewStore(t.TempDir(), maxImageBytes, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := media.NewStore(t.TempDir(), maxImageBytes, 1<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

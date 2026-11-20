@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -18,7 +19,7 @@ const testChunkSize = 64 << 10
 
 func newTestVideoUploads(t *testing.T) (*VideoUploads, *Store) {
 	t.Helper()
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func temporaryUploadFiles(t *testing.T, store *Store) []string {
 func TestVideoUploadReassemblesChunksSentOutOfOrderAndConcurrently(t *testing.T) {
 	uploads, store := newTestVideoUploads(t)
 	video := testVideo(5*testChunkSize + 12345)
-	status, err := uploads.Start("user", "../clip.mp4", int64(len(video)))
+	status, err := uploads.Start(context.Background(), "user", "../clip.mp4", int64(len(video)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestVideoUploadReassemblesChunksSentOutOfOrderAndConcurrently(t *testing.T)
 		}()
 	}
 	wait.Wait()
-	saved, err := uploads.Complete("user", status.ID)
+	saved, err := uploads.Complete(context.Background(), "user", status.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,13 +111,13 @@ func TestVideoUploadReassemblesChunksSentOutOfOrderAndConcurrently(t *testing.T)
 func TestVideoUploadCompleteWaitsForMissingChunks(t *testing.T) {
 	uploads, store := newTestVideoUploads(t)
 	video := testVideo(3 * testChunkSize)
-	status, _ := uploads.Start("user", "a.mp4", int64(len(video)))
+	status, _ := uploads.Start(context.Background(), "user", "a.mp4", int64(len(video)))
 	for _, index := range []int{0, 2} {
 		if err := uploads.WriteChunk("user", status.ID, index, bytes.NewReader(chunkOf(video, index)), testChunkSize); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := uploads.Complete("user", status.ID); !errors.Is(err, ErrVideoUploadIncomplete) {
+	if _, err := uploads.Complete(context.Background(), "user", status.ID); !errors.Is(err, ErrVideoUploadIncomplete) {
 		t.Fatalf("complete err = %v", err)
 	}
 	current, err := uploads.Status("user", status.ID)
@@ -126,7 +127,7 @@ func TestVideoUploadCompleteWaitsForMissingChunks(t *testing.T) {
 	if err := uploads.WriteChunk("user", status.ID, 1, bytes.NewReader(chunkOf(video, 1)), testChunkSize); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := uploads.Complete("user", status.ID)
+	saved, err := uploads.Complete(context.Background(), "user", status.ID)
 	if err != nil || !bytes.Equal(readSaved(t, store, saved.URL), video) {
 		t.Fatalf("complete err = %v", err)
 	}
@@ -135,7 +136,7 @@ func TestVideoUploadCompleteWaitsForMissingChunks(t *testing.T) {
 func TestVideoUploadRejectsInvalidChunksAndOtherOwners(t *testing.T) {
 	uploads, _ := newTestVideoUploads(t)
 	video := testVideo(testChunkSize + 100)
-	status, _ := uploads.Start("user", "a.mp4", int64(len(video)))
+	status, _ := uploads.Start(context.Background(), "user", "a.mp4", int64(len(video)))
 	cases := []struct {
 		owner  string
 		index  int
@@ -154,7 +155,7 @@ func TestVideoUploadRejectsInvalidChunksAndOtherOwners(t *testing.T) {
 			t.Errorf("%+v err = %v", tc, err)
 		}
 	}
-	if _, err := uploads.Complete("other", status.ID); !errors.Is(err, ErrVideoUploadNotFound) {
+	if _, err := uploads.Complete(context.Background(), "other", status.ID); !errors.Is(err, ErrVideoUploadNotFound) {
 		t.Fatalf("other owner complete err = %v", err)
 	}
 	// 본문이 중간에 끊기면 그 조각은 받지 않은 것으로 남습니다.
@@ -170,7 +171,7 @@ func TestVideoUploadRejectsInvalidChunksAndOtherOwners(t *testing.T) {
 func TestVideoUploadRetryOfStalledChunkSupersedesOldRequest(t *testing.T) {
 	uploads, store := newTestVideoUploads(t)
 	video := testVideo(testChunkSize)
-	status, _ := uploads.Start("user", "a.mp4", int64(len(video)))
+	status, _ := uploads.Start(context.Background(), "user", "a.mp4", int64(len(video)))
 
 	// 첫 요청은 앞부분만 보내고 멈춥니다(네트워크 정체).
 	stalled, resume := io.Pipe()
@@ -193,7 +194,7 @@ func TestVideoUploadRetryOfStalledChunkSupersedesOldRequest(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("stalled request did not stop")
 	}
-	saved, err := uploads.Complete("user", status.ID)
+	saved, err := uploads.Complete(context.Background(), "user", status.ID)
 	if err != nil || !bytes.Equal(readSaved(t, store, saved.URL), video) {
 		t.Fatalf("complete err = %v", err)
 	}
@@ -201,11 +202,11 @@ func TestVideoUploadRetryOfStalledChunkSupersedesOldRequest(t *testing.T) {
 
 func TestVideoUploadRejectsNonMP4AndRemovesFile(t *testing.T) {
 	uploads, store := newTestVideoUploads(t)
-	status, _ := uploads.Start("user", "a.mp4", 100)
+	status, _ := uploads.Start(context.Background(), "user", "a.mp4", 100)
 	if err := uploads.WriteChunk("user", status.ID, 0, bytes.NewReader(make([]byte, 100)), 100); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := uploads.Complete("user", status.ID); !errors.Is(err, ErrInvalidVideo) {
+	if _, err := uploads.Complete(context.Background(), "user", status.ID); !errors.Is(err, ErrInvalidVideo) {
 		t.Fatalf("complete err = %v", err)
 	}
 	if files := temporaryUploadFiles(t, store); len(files) != 0 {
@@ -215,29 +216,29 @@ func TestVideoUploadRejectsNonMP4AndRemovesFile(t *testing.T) {
 
 func TestVideoUploadStartValidatesSizeAndLimits(t *testing.T) {
 	uploads, _ := newTestVideoUploads(t)
-	if _, err := uploads.Start("user", "a.mp4", 4<<20+1); !errors.Is(err, ErrVideoTooLarge) {
+	if _, err := uploads.Start(context.Background(), "user", "a.mp4", 4<<20+1); !errors.Is(err, ErrVideoTooLarge) {
 		t.Fatalf("too large err = %v", err)
 	}
-	if _, err := uploads.Start("user", "a.mp4", 11); !errors.Is(err, ErrInvalidVideo) {
+	if _, err := uploads.Start(context.Background(), "user", "a.mp4", 11); !errors.Is(err, ErrInvalidVideo) {
 		t.Fatalf("too small err = %v", err)
 	}
 	for range maxVideoUploadsPerOwner {
-		if _, err := uploads.Start("busy", "a.mp4", 100); err != nil {
+		if _, err := uploads.Start(context.Background(), "busy", "a.mp4", 100); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := uploads.Start("busy", "a.mp4", 100); !errors.Is(err, ErrTooManyVideoUploads) {
+	if _, err := uploads.Start(context.Background(), "busy", "a.mp4", 100); !errors.Is(err, ErrTooManyVideoUploads) {
 		t.Fatalf("over limit err = %v", err)
 	}
-	if _, err := uploads.Start("user", "a.mp4", 100); err != nil {
+	if _, err := uploads.Start(context.Background(), "user", "a.mp4", 100); err != nil {
 		t.Fatalf("other owner err = %v", err)
 	}
 }
 
 func TestVideoUploadAbortAndIdleExpiryRemoveFiles(t *testing.T) {
 	uploads, store := newTestVideoUploads(t)
-	aborted, _ := uploads.Start("user", "a.mp4", 100)
-	idle, _ := uploads.Start("user", "b.mp4", 100)
+	aborted, _ := uploads.Start(context.Background(), "user", "a.mp4", 100)
+	idle, _ := uploads.Start(context.Background(), "user", "b.mp4", 100)
 	if err := uploads.Abort("user", aborted.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +258,7 @@ func TestVideoUploadAbortAndIdleExpiryRemoveFiles(t *testing.T) {
 }
 
 func TestNewVideoUploadsRemovesOnlyStaleTemporaryFiles(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +300,7 @@ func TestVideoUploadStartRejectsWhenDiskWouldDropBelowFloor(t *testing.T) {
 	const total = 100 << 20 // 하한은 전체의 1/20인 5 MiB입니다.
 	const size = 1 << 20
 	fakeDiskSpace(t, size+total/minFreeVideoDiskDivisor-1, total)
-	if _, err := uploads.Start("user", "a.mp4", size); !errors.Is(err, ErrVideoStorageFull) {
+	if _, err := uploads.Start(context.Background(), "user", "a.mp4", size); !errors.Is(err, ErrVideoStorageFull) {
 		t.Fatalf("low disk err = %v", err)
 	}
 	if files := temporaryUploadFiles(t, store); len(files) != 0 {
@@ -309,12 +310,12 @@ func TestVideoUploadStartRejectsWhenDiskWouldDropBelowFloor(t *testing.T) {
 		t.Fatalf("owner count = %d", count)
 	}
 	fakeDiskSpace(t, size+total/minFreeVideoDiskDivisor, total)
-	if _, err := uploads.Start("user", "a.mp4", size); err != nil {
+	if _, err := uploads.Start(context.Background(), "user", "a.mp4", size); err != nil {
 		t.Fatalf("enough disk err = %v", err)
 	}
 	// 큰 디스크에서도 하한은 10GiB를 넘지 않습니다.
 	fakeDiskSpace(t, size+maxMinFreeVideoDiskBytes, 1<<40)
-	if _, err := uploads.Start("user", "b.mp4", size); err != nil {
+	if _, err := uploads.Start(context.Background(), "user", "b.mp4", size); err != nil {
 		t.Fatalf("large disk err = %v", err)
 	}
 }
@@ -325,7 +326,7 @@ func TestVideoUploadReservesFileSizeOnLinux(t *testing.T) {
 	}
 	uploads, store := newTestVideoUploads(t)
 	video := testVideo(3*testChunkSize + 1000)
-	status, err := uploads.Start("user", "a.mp4", int64(len(video)))
+	status, err := uploads.Start(context.Background(), "user", "a.mp4", int64(len(video)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +349,7 @@ func TestVideoUploadReservesFileSizeOnLinux(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	saved, err := uploads.Complete("user", status.ID)
+	saved, err := uploads.Complete(context.Background(), "user", status.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +359,7 @@ func TestVideoUploadReservesFileSizeOnLinux(t *testing.T) {
 }
 
 func TestVideoUploadSweepRemovesLeftoverFilesButKeepsActiveUploads(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +379,7 @@ func TestVideoUploadSweepRemovesLeftoverFilesButKeepsActiveUploads(t *testing.T)
 	if _, err := os.Stat(leftover); err != nil {
 		t.Fatalf("recent leftover err = %v", err)
 	}
-	status, err := uploads.Start("user", "a.mp4", 100)
+	status, err := uploads.Start(context.Background(), "user", "a.mp4", 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +451,7 @@ func expectBlockedUntilRelease(t *testing.T, write func() error) {
 func TestVideoChunkWriteWaitsForWriteSlot(t *testing.T) {
 	uploads, _ := newTestVideoUploads(t)
 	video := testVideo(testChunkSize)
-	status, err := uploads.Start("user", "a.mp4", int64(len(video)))
+	status, err := uploads.Start(context.Background(), "user", "a.mp4", int64(len(video)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,13 +461,13 @@ func TestVideoChunkWriteWaitsForWriteSlot(t *testing.T) {
 }
 
 func TestSaveVideoWaitsForWriteSlot(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	video := testVideo(3*directBlockSize + 100)
 	expectBlockedUntilRelease(t, func() error {
-		_, _, err := store.SaveVideo(bytes.NewReader(video))
+		_, _, err := store.SaveVideo(context.Background(), "user", int64(len(video)), bytes.NewReader(video))
 		return err
 	})
 }

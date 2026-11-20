@@ -130,7 +130,7 @@ func TestPNGChunksRejectMalformed(t *testing.T) {
 
 func TestSavePNGStoresCleanedFileWithoutReencoding(t *testing.T) {
 	directory := t.TempDir()
-	store, err := NewStore(directory, 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(directory, 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
