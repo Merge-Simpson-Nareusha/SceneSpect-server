@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/project/model"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
 )
 
 type PostgresRepository struct{ Pool *pgxpool.Pool }
@@ -45,6 +46,15 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, teamID string, 
 	}
 	if role != "LEADER" && role != "DEPUTY" && !canCreate {
 		return model.Project{}, model.ErrForbidden
+	}
+	if input.VideoURL != nil {
+		valid, err := media.LockVideoForAttachment(ctx, tx, userID, *input.VideoURL)
+		if err != nil {
+			return model.Project{}, err
+		}
+		if !valid {
+			return model.Project{}, model.ErrInvalid
+		}
 	}
 	var project model.Project
 	err = tx.QueryRow(ctx, `INSERT INTO projects(id,team_id,name,description,thumbnail_url,video_url,visibility,created_by)
@@ -156,6 +166,13 @@ func (r *PostgresRepository) CreateVersion(ctx context.Context, userID, projectI
 	}
 	if role != "LEADER" && role != "DEPUTY" && accessLevel != string(model.EditorAccess) {
 		return model.ProjectVersion{}, model.ErrForbidden
+	}
+	valid, err := media.LockVideoForAttachment(ctx, tx, userID, input.VideoURL)
+	if err != nil {
+		return model.ProjectVersion{}, err
+	}
+	if !valid {
+		return model.ProjectVersion{}, model.ErrInvalid
 	}
 	var nextVersion int
 	if err = tx.QueryRow(ctx, `SELECT COALESCE(MAX(version_number),0)+1 FROM project_versions WHERE project_id=$1`, projectID).Scan(&nextVersion); err != nil {

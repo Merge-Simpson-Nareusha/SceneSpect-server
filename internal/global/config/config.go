@@ -27,6 +27,7 @@ type Config struct {
 	MediaStorageDir                                      string
 	MediaMaxImageBytes                                   int64
 	MediaMaxVideoBytes                                   int64
+	MediaVideoUserQuotaBytes                             int64
 	MediaVideoUploadMiBPerSecond                         int64
 	OAuth                                                OAuthConfig
 }
@@ -98,6 +99,9 @@ func Load() (Config, error) {
 	}
 	if c.MediaMaxVideoBytes, err = strconv.ParseInt(env("MEDIA_MAX_VIDEO_BYTES", "2147483648"), 10, 64); err != nil || c.MediaMaxVideoBytes < 1024*1024 || c.MediaMaxVideoBytes > 2*1024*1024*1024 {
 		return c, errors.New("MEDIA_MAX_VIDEO_BYTES must be between 1048576 and 2147483648")
+	}
+	if c.MediaVideoUserQuotaBytes, err = strconv.ParseInt(env("MEDIA_VIDEO_USER_QUOTA_BYTES", "8589934592"), 10, 64); err != nil || c.MediaVideoUserQuotaBytes < c.MediaMaxVideoBytes {
+		return c, errors.New("MEDIA_VIDEO_USER_QUOTA_BYTES must be at least MEDIA_MAX_VIDEO_BYTES")
 	}
 	// auto(기본값)는 -1로 두고, 서버 시작 시 사용 가능한 CPU 수로 계산합니다(media.AutoVideoUploadMiBPerSecond).
 	if raw := env("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC", "auto"); raw == "auto" {

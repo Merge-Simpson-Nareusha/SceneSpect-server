@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
@@ -9,9 +10,11 @@ import (
 	_ "image/jpeg" // image.DecodeConfig가 JPEG·PNG 헤더를 읽도록 등록합니다.
 	_ "image/png"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -30,10 +33,11 @@ type Store struct {
 	maxVideoBytes int64
 	signingKey    []byte
 	// videoRate가 nil이 아니면 모든 영상 업로드의 디스크 쓰기 속도 합계를 제한합니다.
-	videoRate *byteRateLimiter
+	videoRate    *byteRateLimiter
+	videoStorage *VideoStorage
 }
 
-func NewStore(directory string, maxBytes, maxVideoBytes int64, signingSecret []byte) (*Store, error) {
+func NewStore(directory string, maxBytes, maxVideoBytes int64, signingSecret []byte, videoStorage *VideoStorage) (*Store, error) {
 	if directory == "" || maxBytes <= 0 || maxVideoBytes <= 0 || len(signingSecret) < 32 {
 		return nil, errors.New("media storage directory, size limits and a 32-byte signing secret are required")
 	}
@@ -51,6 +55,7 @@ func NewStore(directory string, maxBytes, maxVideoBytes int64, signingSecret []b
 		maxBytes:      maxBytes,
 		maxVideoBytes: maxVideoBytes,
 		signingKey:    deriver.Sum(nil),
+		videoStorage:  videoStorage,
 	}, nil
 }
 
@@ -127,13 +132,25 @@ func (s *Store) writeImage(extension string, write func(*os.File) error) (string
 // SaveVideo streams an MP4 file to local storage without buffering the video in memory.
 // 입력은 io.WriterTo로 받아 읽기 버퍼에서 파일로 바로 씁니다. io.Reader라면 bufio.NewReader로 감싸
 // 넘길 수 있습니다(bufio.Reader도 io.WriterTo입니다).
-func (s *Store) SaveVideo(input io.WriterTo) (string, int64, error) {
-	temporaryPath := filepath.Join(s.directory, ".video-"+uuid.NewString()+".tmp")
+func (s *Store) SaveVideo(ctx context.Context, owner string, contentLength int64, input io.WriterTo) (string, int64, error) {
+	size := s.maxVideoBytes
+	if contentLength > 0 {
+		size = min(size, contentLength)
+	}
+	id, temporaryPath, err := s.beginVideo(ctx, owner, size, ".video-")
+	if err != nil {
+		return "", 0, err
+	}
+	published := false
+	defer func() {
+		if !published {
+			s.cancelVideo(id, temporaryPath)
+		}
+	}()
 	temporary, direct, err := openVideoFile(temporaryPath)
 	if err != nil {
 		return "", 0, err
 	}
-	defer os.Remove(temporaryPath)
 
 	var sink videoSink = &writeBehindFile{file: temporary}
 	if direct {
@@ -145,7 +162,7 @@ func (s *Store) SaveVideo(input io.WriterTo) (string, int64, error) {
 	if s.videoRate != nil {
 		target = rateLimitedWriter{writer: header, limiter: s.videoRate}
 	}
-	written, err := input.WriteTo(&limitedWriter{writer: target, remaining: s.maxVideoBytes + 1})
+	written, err := input.WriteTo(&limitedWriter{writer: target, remaining: size + 1})
 	if errors.Is(err, errWriteLimit) {
 		err = nil
 	}
@@ -158,7 +175,7 @@ func (s *Store) SaveVideo(input io.WriterTo) (string, int64, error) {
 		return "", 0, err
 	case written < int64(len(header.bytes)):
 		return "", 0, ErrInvalidVideo
-	case written > s.maxVideoBytes:
+	case written > size:
 		return "", written, ErrVideoTooLarge
 	case string(header.bytes[4:8]) != "ftyp":
 		return "", 0, ErrInvalidVideo
@@ -166,12 +183,54 @@ func (s *Store) SaveVideo(input io.WriterTo) (string, int64, error) {
 		return "", 0, closeErr
 	}
 
-	filename := uuid.NewString() + ".mp4"
-	path := filepath.Join(s.directory, filename)
-	if err := os.Rename(temporaryPath, path); err != nil {
+	published, err = s.finishVideo(ctx, id, temporaryPath, written)
+	if err != nil {
 		return "", 0, err
 	}
-	return "/media/" + filename, written, nil
+	return videoURL(id), written, nil
+}
+
+func (s *Store) beginVideo(ctx context.Context, owner string, size int64, legacyPrefix string) (id, path string, err error) {
+	id = uuid.NewString()
+	if s.videoStorage == nil {
+		return id, filepath.Join(s.directory, legacyPrefix+id+".tmp"), nil
+	}
+	if err := s.videoStorage.reserve(ctx, s.directory, id, owner, size); err != nil {
+		return "", "", err
+	}
+	return id, managedVideoTemp(s.directory, id), nil
+}
+
+func (s *Store) finishVideo(ctx context.Context, id, temporaryPath string, size int64) (bool, error) {
+	published := false
+	publish := func() error {
+		err := os.Rename(temporaryPath, videoFile(s.directory, id))
+		published = err == nil
+		return err
+	}
+	if s.videoStorage == nil {
+		err := publish()
+		return published, err
+	}
+	err := s.videoStorage.finish(ctx, id, size, publish)
+	// If commit failed after rename, the tracked reservation still allows
+	// cleanup to reconcile the final file without releasing its quota early.
+	return published, err
+}
+
+func (s *Store) cancelVideo(id, temporaryPath string) {
+	if err := removeIfPresent(temporaryPath); err != nil {
+		log.Printf("media: remove temporary video: %v", err)
+		return
+	}
+	if s.videoStorage == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := s.videoStorage.pool.Exec(ctx, `DELETE FROM media_video_uploads WHERE id=$1 AND NOT completed`, id); err != nil {
+		log.Printf("media: cancel video reservation: %v", err)
+	}
 }
 
 // videoSink는 영상 내용을 파일에 쓰고, finish에서 남은 데이터를 마무리합니다.

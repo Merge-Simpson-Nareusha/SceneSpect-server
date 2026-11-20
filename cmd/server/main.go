@@ -79,7 +79,8 @@ func main() {
 	oauthService := authservice.NewOAuthService(authRepository, ephemeral, authService, tokenManager, cfg.RefreshTTL, cfg)
 	authHandler := authhandler.NewHandlerWithOAuth(authService, oauthService, cfg)
 	teamHandler := teamhandler.NewTeamHandler(teamservice.NewTeamService(teamrepository.NewPostgresRepository(postgres)))
-	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes, cfg.MediaMaxVideoBytes, cfg.JWTKey)
+	videoStorage := media.NewVideoStorage(postgres, cfg.MediaVideoUserQuotaBytes)
+	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes, cfg.MediaMaxVideoBytes, cfg.JWTKey, videoStorage)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -98,6 +99,7 @@ func main() {
 	server := newHTTPServer(cfg.Address, router)
 
 	go serve(server, stop)
+	go mediaStore.RunVideoCleanup(ctx)
 	<-ctx.Done()
 
 	shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)

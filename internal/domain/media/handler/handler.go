@@ -143,7 +143,7 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		return
 	}
 	// 파트 뒤에 다른 파트가 있거나 본문이 잘리면 WriteTo가 오류를 돌려주고, SaveVideo는 파일을 남기지 않습니다.
-	videoURL, size, err := h.store.SaveVideo(part)
+	videoURL, size, err := h.store.SaveVideo(c.Request.Context(), user.ID, c.Request.ContentLength, part)
 	if err != nil {
 		respondVideoUploadError(c, err)
 		return
@@ -279,6 +279,8 @@ func respondVideoUploadError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, media.ErrVideoTooLarge), errors.As(err, &maxBytesError):
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
+	case errors.Is(err, media.ErrVideoQuotaExceeded), errors.Is(err, media.ErrVideoStorageFull):
+		response.RespondError(c, http.StatusInsufficientStorage, err)
 	case errors.Is(err, media.ErrInvalidVideo), errors.Is(err, errMalformedMultipart),
 		errors.Is(err, errNoVideoFilePart), errors.Is(err, io.ErrUnexpectedEOF):
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
