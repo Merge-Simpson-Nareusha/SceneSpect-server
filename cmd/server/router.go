@@ -44,7 +44,7 @@ func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.Te
 	authRoutes.POST("/me/password", authRequired, authHandler.PasswordChange)
 	authRoutes.GET("/oauth/:provider/start", authHandler.OAuthStart)
 	authRoutes.GET("/oauth/:provider/callback", authHandler.OAuthCallback)
-	authRoutes.POST("/oauth/apple/callback", authHandler.OAuthCallback)
+	authRoutes.POST("/oauth/apple/callback", authHandler.AppleOAuthCallback)
 	authRoutes.POST("/oauth/:provider/link/start", authRequired, authHandler.OAuthLinkStart)
 	authRoutes.POST("/oauth/complete/email/send", authHandler.OAuthEmailSend)
 	authRoutes.POST("/oauth/complete/email/verify", authHandler.OAuthEmailVerify)

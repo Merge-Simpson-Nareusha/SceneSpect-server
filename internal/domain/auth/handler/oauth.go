@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/url"
 	"strings"
@@ -8,8 +9,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/auth/model"
+	redisdb "github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/database/redis"
 	authmiddleware "github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/middleware"
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/response"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/security"
 )
 
 type oauthEmailRequest struct {
@@ -29,7 +32,7 @@ type oauthCompleteRequest struct {
 }
 
 func (h *AuthHandler) OAuthStart(c *gin.Context) {
-	authorizationURL, err := h.oauth.Begin(c.Request.Context(), c.Param("provider"), "")
+	authorizationURL, err := h.beginOAuth(c, "")
 	if err != nil {
 		respondError(c, statusFor(err), err)
 		return
@@ -43,7 +46,7 @@ func (h *AuthHandler) OAuthLinkStart(c *gin.Context) {
 		response.Unauthorized(c)
 		return
 	}
-	authorizationURL, err := h.oauth.Begin(c.Request.Context(), c.Param("provider"), user.ID)
+	authorizationURL, err := h.beginOAuth(c, user.ID)
 	if err != nil {
 		respondError(c, statusFor(err), err)
 		return
@@ -51,8 +54,59 @@ func (h *AuthHandler) OAuthLinkStart(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"authorizationUrl": authorizationURL})
 }
 
+func (h *AuthHandler) beginOAuth(c *gin.Context, linkUserID string) (string, error) {
+	provider := c.Param("provider")
+	cookie := h.oauthBrowserCookie(c, provider)
+	if cookie.Value == "" {
+		var err error
+		cookie.Value, err = security.RandomToken()
+		if err != nil {
+			return "", err
+		}
+	}
+	authorizationURL, err := h.oauth.Begin(c.Request.Context(), provider, linkUserID, cookie.Value)
+	if err != nil {
+		return "", err
+	}
+	http.SetCookie(c.Writer, &cookie)
+	return authorizationURL, nil
+}
+
+func (h *AuthHandler) oauthBrowserCookie(c *gin.Context, provider string) http.Cookie {
+	cookie := http.Cookie{
+		Name:     "scenespect_oauth_browser",
+		Path:     "/",
+		MaxAge:   int(redisdb.OAuthStateTTL.Seconds()),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	}
+	appleCallback := strings.EqualFold(provider, "apple")
+	if h.cookieSecure || strings.HasPrefix(h.apiBaseURL, "https://") || appleCallback {
+		cookie.Name = "__Host-" + cookie.Name
+		cookie.Secure = true
+		if appleCallback {
+			// Apple returns from a cross-site POST, which excludes Lax cookies.
+			cookie.Name += "_apple"
+			cookie.SameSite = http.SameSiteNoneMode
+		}
+	}
+	if value, err := c.Cookie(cookie.Name); err == nil {
+		if decoded, err := base64.RawURLEncoding.Strict().DecodeString(value); err == nil && len(decoded) == 32 {
+			cookie.Value = value
+		}
+	}
+	return cookie
+}
+
 func (h *AuthHandler) OAuthCallback(c *gin.Context) {
-	provider := strings.ToLower(c.Param("provider"))
+	h.oauthCallback(c, strings.ToLower(c.Param("provider")))
+}
+
+func (h *AuthHandler) AppleOAuthCallback(c *gin.Context) {
+	h.oauthCallback(c, "apple")
+}
+
+func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
 	if c.Request.Method == http.MethodPost {
 		if err := c.Request.ParseForm(); err != nil {
 			response.RespondError(c, http.StatusBadRequest, model.ErrInvalid)
@@ -63,7 +117,12 @@ func (h *AuthHandler) OAuthCallback(c *gin.Context) {
 		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=denied")
 		return
 	}
-	result, err := h.oauth.Callback(c.Request.Context(), provider, c.Request.FormValue("code"), c.Request.FormValue("state"))
+	browserBinding := h.oauthBrowserCookie(c, provider).Value
+	if browserBinding == "" {
+		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=invalid_response")
+		return
+	}
+	result, err := h.oauth.Callback(c.Request.Context(), provider, c.Request.FormValue("code"), c.Request.FormValue("state"), browserBinding)
 	if err != nil {
 		if statusFor(err) >= http.StatusInternalServerError {
 			respondError(c, statusFor(err), err)

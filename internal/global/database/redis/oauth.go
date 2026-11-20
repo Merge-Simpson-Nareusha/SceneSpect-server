@@ -18,10 +18,11 @@ const (
 )
 
 type OAuthState struct {
-	Provider string `json:"provider"`
-	Verifier string `json:"verifier"`
-	Nonce    string `json:"nonce"`
-	UserID   string `json:"userId,omitempty"`
+	Provider           string `json:"provider"`
+	Verifier           string `json:"verifier"`
+	Nonce              string `json:"nonce"`
+	UserID             string `json:"userId,omitempty"`
+	BrowserBindingHash string `json:"browserBindingHash"`
 }
 
 type OAuthSignup struct {
@@ -42,10 +43,20 @@ func (e Ephemeral) SaveOAuthState(ctx context.Context, state string, value OAuth
 	return e.Client.Set(ctx, oauthStateKey(state), encoded, OAuthStateTTL).Err()
 }
 
-// ConsumeOAuthState uses GETDEL so two concurrent callbacks cannot both exchange
-// the same authorization code and attach it to separate sessions.
-func (e Ephemeral) ConsumeOAuthState(ctx context.Context, state string) (OAuthState, error) {
-	encoded, err := e.Client.GetDel(ctx, oauthStateKey(state)).Bytes()
+// Check the browser and provider before consuming state so a mismatched callback
+// cannot invalidate the original browser's pending transaction.
+var consumeOAuthState = goredis.NewScript(`
+local encoded = redis.call('GET', KEYS[1])
+if not encoded then return false end
+local ok, state = pcall(cjson.decode, encoded)
+if not ok or type(state) ~= 'table' or state.provider ~= ARGV[1] or state.browserBindingHash ~= ARGV[2] then
+  return false
+end
+redis.call('DEL', KEYS[1])
+return encoded`)
+
+func (e Ephemeral) ConsumeOAuthState(ctx context.Context, state, provider, browserBindingHash string) (OAuthState, error) {
+	encoded, err := consumeOAuthState.Run(ctx, e.Client, []string{oauthStateKey(state)}, provider, browserBindingHash).Text()
 	if errors.Is(err, goredis.Nil) {
 		return OAuthState{}, response.ErrState
 	}
@@ -53,7 +64,7 @@ func (e Ephemeral) ConsumeOAuthState(ctx context.Context, state string) (OAuthSt
 		return OAuthState{}, err
 	}
 	var value OAuthState
-	if err = json.Unmarshal(encoded, &value); err != nil {
+	if err = json.Unmarshal([]byte(encoded), &value); err != nil {
 		return OAuthState{}, response.ErrState
 	}
 	return value, nil

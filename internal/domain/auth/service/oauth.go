@@ -37,7 +37,7 @@ type OAuthRepository interface {
 
 type OAuthCache interface {
 	SaveOAuthState(context.Context, string, redisdb.OAuthState) error
-	ConsumeOAuthState(context.Context, string) (redisdb.OAuthState, error)
+	ConsumeOAuthState(context.Context, string, string, string) (redisdb.OAuthState, error)
 	SaveOAuthSignup(context.Context, string, redisdb.OAuthSignup) error
 	OAuthSignup(context.Context, string) (redisdb.OAuthSignup, error)
 	DeleteOAuthSignup(context.Context, string) error
@@ -98,16 +98,19 @@ func NewOAuthService(repo OAuthRepository, cache OAuthCache, emailFlow SignupEma
 		apiBaseURL: cfg.APIBaseURL, webOrigin: cfg.WebOrigin, providers: providers, client: &http.Client{Timeout: 12 * time.Second}}
 }
 
-func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID string) (string, error) {
+func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID, browserBinding string) (string, error) {
 	config, ok := s.providers[strings.ToLower(provider)]
 	if !ok || config.clientID == "" {
 		return "", model.ErrNotFound
+	}
+	if browserBinding == "" {
+		return "", model.ErrInvalid
 	}
 	state, err := security.RandomToken()
 	if err != nil {
 		return "", err
 	}
-	value := redisdb.OAuthState{Provider: config.name, UserID: linkUserID}
+	value := redisdb.OAuthState{Provider: config.name, UserID: linkUserID, BrowserBindingHash: security.TokenHash(browserBinding)}
 	if config.name == "X" || config.name == "GOOGLE" {
 		value.Verifier, err = security.RandomToken()
 		if err != nil {
@@ -147,8 +150,8 @@ func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID string) (
 	return authorizeURL.String(), nil
 }
 
-func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState string) (model.OAuthCallbackResult, error) {
-	if code == "" || rawState == "" || len(code) > 4096 || len(rawState) > 256 {
+func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState, browserBinding string) (model.OAuthCallbackResult, error) {
+	if code == "" || rawState == "" || browserBinding == "" || len(code) > 4096 || len(rawState) > 256 {
 		return model.OAuthCallbackResult{}, model.ErrInvalid
 	}
 	provider = strings.ToLower(provider)
@@ -156,8 +159,8 @@ func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState st
 	if !ok || config.clientID == "" {
 		return model.OAuthCallbackResult{}, model.ErrNotFound
 	}
-	state, err := s.cache.ConsumeOAuthState(ctx, rawState)
-	if err != nil || state.Provider != config.name {
+	state, err := s.cache.ConsumeOAuthState(ctx, rawState, config.name, security.TokenHash(browserBinding))
+	if err != nil {
 		return model.OAuthCallbackResult{}, model.ErrUnauthorized
 	}
 	identity, err := s.exchange(ctx, provider, config, code, state, s.apiBaseURL+"/api/v1/auth/oauth/"+provider+"/callback")
