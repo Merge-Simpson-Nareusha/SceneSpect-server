@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"runtime"
 	"time"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/auth/model"
@@ -49,25 +50,37 @@ type SignupCache interface {
 type AuthService struct {
 	// repository는 영속 데이터, cache는 만료가 필요한 임시 데이터만 담당합니다.
 	// 두 저장소의 수명과 장애 특성이 다르므로 하나의 거대한 저장소로 합치지 않습니다.
-	repository AuthRepository
-	cache      SignupCache
-	mailer     mailer.Sender
-	tokens     security.TokenManager
-	codeKey    []byte
-	bcryptCost int
-	refreshTTL time.Duration
+	repository        AuthRepository
+	cache             SignupCache
+	mailer            mailer.Sender
+	tokens            security.TokenManager
+	codeKey           []byte
+	bcryptCost        int
+	refreshTTL        time.Duration
+	passwordHashSlots chan struct{}
 }
 
 // # 인증 서비스 생성 기능
 func NewAuthService(repo AuthRepository, ephemeral SignupCache, sender mailer.Sender, tokens security.TokenManager, codeKey []byte, bcryptCost int, refreshTTL time.Duration) *AuthService {
 	return &AuthService{
-		repository: repo,
-		cache:      ephemeral,
-		mailer:     sender,
-		tokens:     tokens,
-		codeKey:    codeKey,
-		bcryptCost: bcryptCost,
-		refreshTTL: refreshTTL,
+		repository:        repo,
+		cache:             ephemeral,
+		mailer:            sender,
+		tokens:            tokens,
+		codeKey:           codeKey,
+		bcryptCost:        bcryptCost,
+		refreshTTL:        refreshTTL,
+		passwordHashSlots: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2)),
+	}
+}
+
+// Reserve CPU capacity for other requests when several public flows hash passwords.
+func (s *AuthService) acquirePasswordHashSlot() bool {
+	select {
+	case s.passwordHashSlots <- struct{}{}:
+		return true
+	default:
+		return false
 	}
 }
 

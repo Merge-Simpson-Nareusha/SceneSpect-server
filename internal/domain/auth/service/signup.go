@@ -83,13 +83,26 @@ func (s *AuthService) UpdateSignupEmail(ctx context.Context, sessionID, email, r
 }
 
 // # 가입 비밀번호 설정 기능
-func (s *AuthService) SetSignupPassword(ctx context.Context, sessionID, password, confirmation string) error {
+func (s *AuthService) SetSignupPassword(ctx context.Context, sessionID, password, confirmation, requestIP string) error {
 	if password != confirmation {
 		return model.ErrInvalid
 	}
 	if _, err := uuid.Parse(sessionID); err != nil {
 		return model.ErrInvalid
 	}
+	if err := security.ValidatePassword(password); err != nil {
+		return err
+	}
+	if err := s.cache.Limit(ctx, "signup-password", requestIP, 20, 15*time.Minute); err != nil {
+		return err
+	}
+	if _, err := s.cache.Signup(ctx, sessionID, "email"); err != nil {
+		return err
+	}
+	if !s.acquirePasswordHashSlot() {
+		return model.ErrRateLimit
+	}
+	defer func() { <-s.passwordHashSlots }()
 	hash, err := security.HashPassword(password, s.bcryptCost)
 	if err != nil {
 		return err

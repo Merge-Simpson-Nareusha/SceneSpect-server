@@ -22,7 +22,7 @@ type UseCase interface {
 	Terms(context.Context) ([]model.Term, error)
 	StartSignup(context.Context, string, string) (model.SignupStartResult, error)
 	UpdateSignupEmail(context.Context, string, string, string) (model.SignupStartResult, error)
-	SetSignupPassword(context.Context, string, string, string) error
+	SetSignupPassword(context.Context, string, string, string, string) error
 	SendSignupCode(context.Context, string, string) (model.VerificationResult, error)
 	VerifySignupCode(context.Context, string, string) error
 	CompleteSignup(context.Context, string, []model.Consent) (model.Tokens, error)
@@ -31,7 +31,7 @@ type UseCase interface {
 	Logout(context.Context, string) error
 	Authenticate(context.Context, string) (model.User, error)
 	ForgotPassword(context.Context, string, string) error
-	ResetPassword(context.Context, string, string, string) error
+	ResetPassword(context.Context, string, string, string, string) error
 	FindAccount(context.Context, string) (model.AccountLookupResult, error)
 	UpdateNickname(context.Context, string, string) (model.User, error)
 	UpdateProfile(context.Context, string, string, string) (model.User, error)
@@ -90,7 +90,7 @@ func (h *AuthHandler) CORS() gin.HandlerFunc {
 		oauthCallback := strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/oauth/") && strings.HasSuffix(c.Request.URL.Path, "/callback")
 		apiOrigin := origin != "" && origin == h.apiBaseURL
 		_, configuredWebOrigin := h.corsOrigins[origin]
-        webOrigin := configuredWebOrigin || (origin != "" && origin == h.webOrigin)
+		webOrigin := configuredWebOrigin || (origin != "" && origin == h.webOrigin)
 		if origin != "" && !webOrigin && !apiOrigin && !oauthCallback {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "origin is not allowed"})
 			return

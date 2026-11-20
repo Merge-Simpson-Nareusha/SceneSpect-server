@@ -276,6 +276,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "입력값을 확인해 주세요"}
+        '410':
+          description: 가입 세션이 만료되었거나 가입 단계가 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: 비밀번호 처리 요청 제한 초과
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:
@@ -616,6 +626,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "입력값을 확인해 주세요"}
+        '401':
+          description: 유효하지 않거나 이미 사용된 재설정 토큰
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: 비밀번호 처리 요청 제한 초과
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:

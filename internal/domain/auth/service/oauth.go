@@ -45,7 +45,7 @@ type OAuthCache interface {
 
 type SignupEmailFlow interface {
 	StartSignup(context.Context, string, string) (model.SignupStartResult, error)
-	SetSignupPassword(context.Context, string, string, string) error
+	SetSignupPassword(context.Context, string, string, string, string) error
 	SendSignupCode(context.Context, string, string) (model.VerificationResult, error)
 	VerifySignupCode(context.Context, string, string) error
 	Signup(context.Context, string, string) (redisdb.SignupData, error)
@@ -229,7 +229,7 @@ func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionI
 		if passwordErr != nil {
 			return model.VerificationResult{}, passwordErr
 		}
-		if passwordErr = s.emailFlow.SetSignupPassword(ctx, signup.SignupSessionID, temporaryPassword, temporaryPassword); passwordErr != nil {
+		if passwordErr = s.emailFlow.SetSignupPassword(ctx, signup.SignupSessionID, temporaryPassword, temporaryPassword, requestIP); passwordErr != nil {
 			return model.VerificationResult{}, passwordErr
 		}
 		pending.SignupSessionID = signup.SignupSessionID

@@ -92,7 +92,7 @@ func (h *AuthHandler) SignupPassword(c *gin.Context) {
 	if !response.BindJSON(c, &request) {
 		return
 	}
-	if err := h.service.SetSignupPassword(c.Request.Context(), request.SignupSessionID, request.Password, request.PasswordConfirmation); err != nil {
+	if err := h.service.SetSignupPassword(c.Request.Context(), request.SignupSessionID, request.Password, request.PasswordConfirmation, requestIP(c)); err != nil {
 		respondError(c, statusFor(err), err)
 		return
 	}

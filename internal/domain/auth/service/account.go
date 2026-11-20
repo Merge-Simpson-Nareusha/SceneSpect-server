@@ -42,14 +42,21 @@ func (s *AuthService) ForgotPassword(ctx context.Context, email, requestIP strin
 }
 
 // # 비밀번호 재설정 기능
-func (s *AuthService) ResetPassword(ctx context.Context, rawToken, password, confirmation string) error {
+func (s *AuthService) ResetPassword(ctx context.Context, rawToken, password, confirmation, requestIP string) error {
 	if password != confirmation || len(rawToken) > 256 {
 		return model.ErrInvalid
 	}
-	hash, err := security.HashPassword(password, s.bcryptCost)
-	if err != nil {
+	if err := security.ValidatePassword(password); err != nil {
 		return err
 	}
+	if err := s.cache.Limit(ctx, "password-reset", requestIP, 20, 15*time.Minute); err != nil {
+		return err
+	}
+	if !s.acquirePasswordHashSlot() {
+		return model.ErrRateLimit
+	}
+	defer func() { <-s.passwordHashSlots }()
+
 	reset, err := s.cache.ConsumeReset(ctx, rawToken)
 	if err != nil {
 		return model.ErrUnauthorized
@@ -57,6 +64,10 @@ func (s *AuthService) ResetPassword(ctx context.Context, rawToken, password, con
 	current, err := s.repository.UserByID(ctx, reset.UserID)
 	if err != nil || current.PasswordVersion != reset.PasswordVersion {
 		return model.ErrUnauthorized
+	}
+	hash, err := security.HashPassword(password, s.bcryptCost)
+	if err != nil {
+		return err
 	}
 	return s.repository.ResetPassword(ctx, current.ID, hash, reset.PasswordVersion)
 }
