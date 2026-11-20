@@ -1,0 +1,86 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/auth/model"
+	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/config"
+)
+
+type browserOAuthStub struct {
+	OAuthUseCase
+	startBinding    string
+	callbackBinding string
+	callbackCalls   int
+}
+
+func (s *browserOAuthStub) Begin(_ context.Context, _, _, binding string) (string, error) {
+	s.startBinding = binding
+	return "https://provider.example.test/authorize", nil
+}
+
+func (s *browserOAuthStub) Callback(_ context.Context, _, _, _, binding string) (model.OAuthCallbackResult, error) {
+	s.callbackBinding = binding
+	s.callbackCalls++
+	return model.OAuthCallbackResult{Tokens: &model.Tokens{RefreshToken: "example-refresh-token"}}, nil
+}
+
+func TestOAuthBrowserCookieOnProviderCallbacks(t *testing.T) {
+	for _, tt := range []struct {
+		provider, method string
+		sameSite         http.SameSite
+	}{
+		{"google", http.MethodGet, http.SameSiteLaxMode},
+		{"apple", http.MethodPost, http.SameSiteNoneMode},
+	} {
+		t.Run(tt.provider, func(t *testing.T) {
+			oauth := &browserOAuthStub{}
+			h := NewHandlerWithOAuth(nil, oauth, config.Config{
+				APIBaseURL:   "https://api.example.test",
+				WebOrigin:    "https://web.example.test",
+				CookieSecure: true,
+			})
+			router := gin.New()
+			router.GET("/oauth/:provider/start", h.OAuthStart)
+			router.GET("/oauth/:provider/callback", h.OAuthCallback)
+			router.POST("/oauth/apple/callback", h.AppleOAuthCallback)
+			start := httptest.NewRecorder()
+			router.ServeHTTP(start, httptest.NewRequest(http.MethodGet, "/oauth/"+tt.provider+"/start", nil))
+			cookies := start.Result().Cookies()
+			if start.Code != http.StatusFound || len(cookies) != 1 {
+				t.Fatalf("start response = %d, %d cookies", start.Code, len(cookies))
+			}
+			cookie := cookies[0]
+			if !strings.HasPrefix(cookie.Name, "__Host-") || !cookie.HttpOnly || !cookie.Secure || cookie.Path != "/" || cookie.SameSite != tt.sameSite || cookie.Value != oauth.startBinding || cookie.Value == "" {
+				t.Fatal("start did not set the expected browser cookie")
+			}
+
+			callback := func(withCookie bool) *httptest.ResponseRecorder {
+				path := "/oauth/" + tt.provider + "/callback"
+				req := httptest.NewRequest(tt.method, path+"?code=sample&state=sample", nil)
+				if tt.method == http.MethodPost {
+					req = httptest.NewRequest(tt.method, path, strings.NewReader("code=sample&state=sample"))
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				}
+				if withCookie {
+					req.AddCookie(cookie)
+				}
+				result := httptest.NewRecorder()
+				router.ServeHTTP(result, req)
+				return result
+			}
+			if result := callback(false); oauth.callbackCalls != 0 || len(result.Result().Cookies()) != 0 || !strings.Contains(result.Header().Get("Location"), "/oauth/error") {
+				t.Fatal("callback without browser cookie was accepted")
+			}
+			if result := callback(true); oauth.callbackCalls != 1 || oauth.callbackBinding != oauth.startBinding || !strings.Contains(result.Header().Get("Location"), "/oauth/callback") {
+				t.Fatal("matching browser callback did not complete")
+			}
+		})
+	}
+}
