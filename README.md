@@ -50,6 +50,8 @@ Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주�
 
 프로젝트 공개 범위는 `TEAM`(팀원 전체 읽기) 또는 `SELECTED`(선택된 팀원만 접근)로 설정합니다. 프로젝트 작성자와 팀장·부팀장은 프로젝트 관리 권한을 가집니다. `TEAM` 프로젝트에서 편집 권한이 필요한 팀원은 `EDITOR` 접근 신청을 제출할 수 있습니다.
 
+팀 프로젝트 목록과 상세 조회는 `status`를 반환합니다. 기존·신규 프로젝트는 `IN_PROGRESS`로 시작합니다. 상태를 바꾸려면 편집 권한으로 `PATCH /api/v1/projects/{projectId}`에 `{"status":"PAUSED"}`를 보내세요. 허용 값은 `IN_PROGRESS`, `PAUSED`, `COMPLETED`입니다.
+
 ## 계정 및 OAuth 설정
 
 Google, Kakao, X, Apple OAuth는 선택적으로 사용할 수 있습니다. 사용할 공급자의 개발자 콘솔에 다음 콜백 주소를 등록하고 `.env`의 해당 값을 설정합니다.
