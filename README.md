@@ -31,7 +31,7 @@ Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주�
 | 로그인·토큰 갱신·로그아웃 | POST | `/api/v1/auth/login`, `/token/refresh`, `/logout` |
 | 비밀번호 재설정·계정 찾기 | POST | `/api/v1/auth/password/forgot`, `/password/reset`, `/account/find` |
 | 내 계정·프로필 조회 | GET | `/api/v1/auth/me` |
-| 닉네임·프로필·화면 테마·비밀번호 변경 | PATCH, POST | `/api/v1/auth/me/nickname`, `/me/profile`, `/me/display-theme`, `/me/password` |
+| 닉네임·프로필·화면 테마·비밀번호 변경 | PATCH, POST | `/api/v1/auth/me/nickname`, `/me/profile`, `/me/theme` (`/me/display-theme`도 사용 가능), `/me/password` |
 | OAuth 로그인·계정 연결 | GET, POST | `/api/v1/auth/oauth/{provider}/start`, `/callback`, `/link/start` |
 | OAuth 이메일 확인·가입 완료 | POST | `/api/v1/auth/oauth/complete/email/send`, `/email/verify`, `/complete` |
 | 팀 목록·생성·정렬 | GET, POST, PUT | `/api/v1/teams`, `/api/v1/teams/order` |

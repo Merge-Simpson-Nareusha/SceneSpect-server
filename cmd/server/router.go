@@ -40,6 +40,7 @@ func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.Te
 	authRoutes.GET("/me", authRequired, authHandler.Me)
 	authRoutes.PATCH("/me/nickname", authRequired, authHandler.NicknameUpdate)
 	authRoutes.PATCH("/me/profile", authRequired, authHandler.ProfileUpdate)
+	authRoutes.PATCH("/me/theme", authRequired, authHandler.DisplayThemeUpdate)
 	authRoutes.PATCH("/me/display-theme", authRequired, authHandler.DisplayThemeUpdate)
 	authRoutes.POST("/me/password", authRequired, authHandler.PasswordChange)
 	authRoutes.GET("/oauth/:provider/start", authHandler.OAuthStart)
