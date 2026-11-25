@@ -32,7 +32,7 @@ type OAuthRepository interface {
 	UserByOAuth(context.Context, string, string) (model.User, error)
 	LinkOAuthAccount(context.Context, string, string, string) error
 	CreateOAuthUserWithTerms(context.Context, string, string, string, string, string, []model.Consent) (model.User, error)
-	InsertRefresh(context.Context, string, string, string, time.Time) error
+	InsertRefresh(context.Context, string, string, string, time.Time, int64) error
 }
 
 type OAuthCache interface {
@@ -305,12 +305,12 @@ func (s *OAuthService) issueTokens(ctx context.Context, current model.User) (mod
 	if err != nil {
 		return model.Tokens{}, err
 	}
-	access, err := s.tokens.Issue(current.ID, familyID, current.Role)
+	access, err := s.tokens.Issue(current.ID, familyID, current.Role, current.PasswordVersion)
 	if err != nil {
 		return model.Tokens{}, err
 	}
 	expires := time.Now().Add(s.refreshTTL)
-	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires); err != nil {
+	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires, current.PasswordVersion); err != nil {
 		return model.Tokens{}, err
 	}
 	return model.Tokens{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(s.tokens.TTL.Seconds()), RefreshToken: raw, RefreshExpiresAt: expires, User: current}, nil

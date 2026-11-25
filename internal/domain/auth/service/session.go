@@ -37,12 +37,12 @@ func (s *AuthService) issueTokens(ctx context.Context, current model.User) (mode
 	if err != nil {
 		return model.Tokens{}, err
 	}
-	access, err := s.tokens.Issue(current.ID, familyID, current.Role)
+	access, err := s.tokens.Issue(current.ID, familyID, current.Role, current.PasswordVersion)
 	if err != nil {
 		return model.Tokens{}, err
 	}
 	expires := time.Now().Add(s.refreshTTL)
-	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires); err != nil {
+	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires, current.PasswordVersion); err != nil {
 		return model.Tokens{}, err
 	}
 	return model.Tokens{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(s.tokens.TTL.Seconds()), RefreshToken: raw, RefreshExpiresAt: expires, User: current}, nil
@@ -71,7 +71,7 @@ func (s *AuthService) Authenticate(ctx context.Context, accessToken string) (mod
 		return model.User{}, err
 	}
 	current, err := s.repository.UserByID(ctx, claims.Subject)
-	if err != nil || isBlocked(current) {
+	if err != nil || isBlocked(current) || current.PasswordVersion != *claims.PasswordVersion {
 		return model.User{}, model.ErrUnauthorized
 	}
 	return current, nil

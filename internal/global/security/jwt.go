@@ -12,9 +12,10 @@ import (
 
 // Claims는 Access Token에서 사용자, 세션, 역할과 토큰 만료 정보를 읽습니다.
 type Claims struct {
-	SessionID string `json:"sid"`
-	TokenUse  string `json:"token_use"`
-	Role      string `json:"role"`
+	SessionID       string `json:"sid"`
+	TokenUse        string `json:"token_use"`
+	Role            string `json:"role"`
+	PasswordVersion *int64 `json:"pv"`
 	jwt.RegisteredClaims
 }
 
@@ -26,12 +27,13 @@ type TokenManager struct {
 }
 
 // # JWT 발급 기능
-func (m TokenManager) Issue(userID, familyID, role string) (string, error) {
+func (m TokenManager) Issue(userID, familyID, role string, passwordVersion int64) (string, error) {
 	now := time.Now()
 	claims := Claims{
-		SessionID: familyID,
-		TokenUse:  "access",
-		Role:      role,
+		SessionID:       familyID,
+		TokenUse:        "access",
+		Role:            role,
+		PasswordVersion: &passwordVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			Issuer:    m.Issuer,
@@ -54,7 +56,8 @@ func (m TokenManager) Parse(raw string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(raw, claims, func(_ *jwt.Token) (any, error) {
 		return m.Key, nil
 	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(m.Issuer), jwt.WithAudience(m.Audience), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
-	if err != nil || !token.Valid || claims.TokenUse != "access" || claims.IssuedAt == nil || claims.NotBefore == nil {
+	if err != nil || !token.Valid || claims.TokenUse != "access" || claims.IssuedAt == nil || claims.NotBefore == nil ||
+		claims.PasswordVersion == nil || *claims.PasswordVersion < 1 {
 		return nil, response.ErrUnauthorized
 	}
 	if _, err = uuid.Parse(claims.Subject); err != nil {

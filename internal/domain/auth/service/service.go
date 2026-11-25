@@ -20,7 +20,7 @@ type AuthRepository interface {
 	EmailExists(context.Context, string) (bool, error)
 	Terms(context.Context) ([]model.Term, error)
 	CreateUserWithTerms(context.Context, model.Signup, []model.Consent) (model.User, error)
-	InsertRefresh(context.Context, string, string, string, time.Time) error
+	InsertRefresh(context.Context, string, string, string, time.Time, int64) error
 	RevokeToken(context.Context, string) error
 	RevokeAllTokens(context.Context, string) error
 	RotateRefresh(context.Context, string, security.TokenManager, time.Duration) (model.Tokens, error)
