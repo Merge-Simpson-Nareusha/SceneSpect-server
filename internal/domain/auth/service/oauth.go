@@ -36,7 +36,7 @@ type OAuthRepository interface {
 }
 
 type OAuthCache interface {
-	SaveOAuthState(context.Context, string, redisdb.OAuthState) error
+	SaveOAuthState(context.Context, string, string, redisdb.OAuthState) error
 	ConsumeOAuthState(context.Context, string, string, string) (redisdb.OAuthState, error)
 	SaveOAuthSignup(context.Context, string, redisdb.OAuthSignup) error
 	OAuthSignup(context.Context, string) (redisdb.OAuthSignup, error)
@@ -98,7 +98,7 @@ func NewOAuthService(repo OAuthRepository, cache OAuthCache, emailFlow SignupEma
 		apiBaseURL: cfg.APIBaseURL, webOrigin: cfg.WebOrigin, providers: providers, client: &http.Client{Timeout: 12 * time.Second}}
 }
 
-func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID, browserBinding string) (string, error) {
+func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID, browserBinding, requestIP string) (string, error) {
 	config, ok := s.providers[strings.ToLower(provider)]
 	if !ok || config.clientID == "" {
 		return "", model.ErrNotFound
@@ -123,7 +123,7 @@ func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID, browserB
 			return "", err
 		}
 	}
-	if err = s.cache.SaveOAuthState(ctx, state, value); err != nil {
+	if err = s.cache.SaveOAuthState(ctx, state, requestIP, value); err != nil {
 		return "", err
 	}
 	callbackURL := s.apiBaseURL + "/api/v1/auth/oauth/" + strings.ToLower(provider) + "/callback"

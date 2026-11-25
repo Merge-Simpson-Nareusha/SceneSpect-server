@@ -13,8 +13,12 @@ import (
 )
 
 const (
-	OAuthStateTTL  = 10 * time.Minute
-	OAuthSignupTTL = 20 * time.Minute
+	OAuthStateTTL     = 10 * time.Minute
+	OAuthSignupTTL    = 20 * time.Minute
+	oauthStartsPerIP  = 20
+	oauthStartWindow  = time.Minute
+	oauthPendingLimit = 2048
+	oauthStateIndex   = "oauth:pending-states"
 )
 
 type OAuthState struct {
@@ -35,12 +39,34 @@ type OAuthSignup struct {
 	SignupSessionID string `json:"signupSessionId,omitempty"`
 }
 
-func (e Ephemeral) SaveOAuthState(ctx context.Context, state string, value OAuthState) error {
+// Redis가 상태 저장과 IP·전체 한도를 한 번에 적용해 여러 서버에서도 같은 한도를 사용합니다.
+var saveOAuthState = goredis.NewScript(`
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
+if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[5]) then return 0 end
+if tonumber(redis.call('GET', KEYS[3]) or '0') >= tonumber(ARGV[3]) then return 0 end
+if not redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2], 'NX') then return 0 end
+redis.call('ZADD', KEYS[2], now + tonumber(ARGV[2]), KEYS[1])
+redis.call('PEXPIRE', KEYS[2], ARGV[2])
+if redis.call('INCR', KEYS[3]) == 1 then redis.call('PEXPIRE', KEYS[3], ARGV[4]) end
+return 1`)
+
+func (e Ephemeral) SaveOAuthState(ctx context.Context, state, requestIP string, value OAuthState) error {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	return e.Client.Set(ctx, oauthStateKey(state), encoded, OAuthStateTTL).Err()
+	keys := []string{oauthStateKey(state), oauthStateIndex, "oauth:start-ip:" + security.TokenHash(requestIP)}
+	saved, err := saveOAuthState.Run(ctx, e.Client, keys, encoded, OAuthStateTTL.Milliseconds(),
+		oauthStartsPerIP, oauthStartWindow.Milliseconds(), oauthPendingLimit).Int()
+	if err != nil {
+		return err
+	}
+	if saved != 1 {
+		return response.ErrRateLimit
+	}
+	return nil
 }
 
 // Check the browser and provider before consuming state so a mismatched callback
@@ -53,10 +79,11 @@ if not ok or type(state) ~= 'table' or state.provider ~= ARGV[1] or state.browse
   return false
 end
 redis.call('DEL', KEYS[1])
+redis.call('ZREM', KEYS[2], KEYS[1])
 return encoded`)
 
 func (e Ephemeral) ConsumeOAuthState(ctx context.Context, state, provider, browserBindingHash string) (OAuthState, error) {
-	encoded, err := consumeOAuthState.Run(ctx, e.Client, []string{oauthStateKey(state)}, provider, browserBindingHash).Text()
+	encoded, err := consumeOAuthState.Run(ctx, e.Client, []string{oauthStateKey(state), oauthStateIndex}, provider, browserBindingHash).Text()
 	if errors.Is(err, goredis.Nil) {
 		return OAuthState{}, response.ErrState
 	}

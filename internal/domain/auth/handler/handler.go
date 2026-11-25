@@ -40,7 +40,7 @@ type UseCase interface {
 }
 
 type OAuthUseCase interface {
-	Begin(context.Context, string, string, string) (string, error)
+	Begin(context.Context, string, string, string, string) (string, error)
 	Callback(context.Context, string, string, string, string) (model.OAuthCallbackResult, error)
 	StartEmailVerification(context.Context, string, string, string) (model.VerificationResult, error)
 	VerifyEmail(context.Context, string, string) error
