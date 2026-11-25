@@ -37,7 +37,7 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, teamID string, 
 	defer tx.Rollback(ctx)
 	var role string
 	var canCreate bool
-	err = tx.QueryRow(ctx, `SELECT role,can_create_projects FROM team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE`, teamID, userID).Scan(&role, &canCreate)
+	err = tx.QueryRow(ctx, `SELECT role,project_creation_granted FROM team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE`, teamID, userID).Scan(&role, &canCreate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Project{}, model.ErrNotFound
 	}
