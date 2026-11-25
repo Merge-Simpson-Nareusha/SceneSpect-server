@@ -3281,6 +3281,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "인증 정보가 올바르지 않거나 만료되었습니다"}
+        '507':
+          description: 사용자별 이미지 용량·파일 수 한도 초과 또는 공유 볼륨 여유 부족
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:
