@@ -290,9 +290,11 @@ func TestNewVideoUploadsRemovesOnlyStaleTemporaryFiles(t *testing.T) {
 // fakeDiskSpace는 테스트 동안 디스크 여유를 available바이트(전체 total바이트)로 보이게 합니다.
 func fakeDiskSpace(t *testing.T, available, total uint64) {
 	t.Helper()
-	original := videoDiskSpace
-	videoDiskSpace = func(string) (uint64, uint64, error) { return available, total, nil }
-	t.Cleanup(func() { videoDiskSpace = original })
+	original := readDiskCapacity
+	readDiskCapacity = func(string) (diskCapacity, error) {
+		return diskCapacity{availableBytes: available, totalBytes: total}, nil
+	}
+	t.Cleanup(func() { readDiskCapacity = original })
 }
 
 func TestVideoUploadStartRejectsWhenDiskWouldDropBelowFloor(t *testing.T) {

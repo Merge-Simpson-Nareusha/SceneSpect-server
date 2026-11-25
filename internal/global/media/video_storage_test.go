@@ -32,6 +32,7 @@ func testManagedVideoStorage(t *testing.T, quota int64) (*Store, string) {
 	owner := uuid.NewString()
 	t.Cleanup(func() {
 		_, _ = pool.Exec(ctx, "DELETE FROM media_video_uploads WHERE owner_id=$1", owner)
+		_, _ = pool.Exec(ctx, "DELETE FROM media_image_uploads WHERE owner_id=$1", owner)
 		pool.Close()
 	})
 	store, err := NewStore(t.TempDir(), 1<<20, 4<<20, []byte("test-signing-secret-at-least-32-bytes"), NewVideoStorage(pool, quota))

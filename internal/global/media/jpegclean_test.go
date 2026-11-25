@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"image"
 	"image/jpeg"
@@ -126,7 +127,7 @@ func TestSaveJPEGStoresCleanedFileWithoutReencoding(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := testJPEG(t)
-	url, err := store.Save(withMetadata(original))
+	url, err := store.Save(context.Background(), "test-user", withMetadata(original))
 	if err != nil {
 		t.Fatal(err)
 	}
