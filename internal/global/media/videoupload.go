@@ -69,9 +69,6 @@ const (
 	maxMinFreeVideoDiskBytes = 10 << 30
 )
 
-// videoDiskSpace는 테스트에서 디스크 여유를 바꿔 볼 수 있게 diskSpace를 담아 둡니다.
-var videoDiskSpace = diskSpace
-
 // VideoUploads는 진행 중인 분할 업로드를 관리합니다.
 type VideoUploads struct {
 	store     *Store
@@ -219,12 +216,12 @@ func (u *VideoUploads) Start(ctx context.Context, owner, fileName string, size i
 // hasRoomFor는 size바이트를 잡은 뒤에도 디스크 여유가 하한 이상 남는지 확인합니다. 여유를 알 수 없는
 // 환경에서는 확인하지 않습니다(자리 잡기가 실패하면 그때 거절합니다).
 func (u *VideoUploads) hasRoomFor(size int64) bool {
-	available, total, err := videoDiskSpace(u.store.directory)
+	space, err := readDiskCapacity(u.store.directory)
 	if err != nil {
 		return true
 	}
-	floor := min(total/minFreeVideoDiskDivisor, maxMinFreeVideoDiskBytes)
-	return available >= uint64(size)+floor
+	floor := min(space.totalBytes/minFreeVideoDiskDivisor, maxMinFreeVideoDiskBytes)
+	return space.availableBytes >= uint64(size)+floor
 }
 
 // Status는 받지 못한 조각 목록을 돌려줍니다. 끊긴 업로드를 이어 보낼 때 씁니다.

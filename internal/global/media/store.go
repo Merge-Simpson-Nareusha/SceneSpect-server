@@ -76,7 +76,7 @@ func (s *Store) SetVideoUploadRate(bytesPerSecond int64) {
 // 디코딩·재인코딩 없이 메타데이터 구간만 빼므로 화소는 원본과 같습니다(jpegclean.go, pngclean.go).
 // 저장 파일 확장자는 내용으로 판별한 형식으로 정하므로, 사용자가 보낸 파일 이름이나 MIME 헤더가
 // 응답 Content-Type을 바꿀 수 없습니다.
-func (s *Store) Save(input []byte) (string, error) {
+func (s *Store) Save(ctx context.Context, owner string, input []byte) (string, error) {
 	if int64(len(input)) == 0 || int64(len(input)) > s.maxBytes {
 		return "", ErrInvalidImage
 	}
@@ -98,35 +98,35 @@ func (s *Store) Save(input []byte) (string, error) {
 	if !ok {
 		return "", ErrInvalidImage
 	}
-	return s.writeImage(extension, func(file *os.File) error {
-		for _, segment := range segments {
-			if _, err := file.Write(segment); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// writeImage는 새 이름으로 파일을 만들어 write로 채우고, 실패하면 파일을 지웁니다.
-func (s *Store) writeImage(extension string, write func(*os.File) error) (string, error) {
 	filename := uuid.NewString() + extension
-	path := filepath.Join(s.directory, filename)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
-	if err != nil {
+	if s.videoStorage == nil {
+		if err := writeImageFile(filepath.Join(s.directory, filename), segments); err != nil {
+			return "", err
+		}
+	} else if err := s.saveManagedImage(ctx, owner, filename, segments); err != nil {
 		return "", err
 	}
-	writeErr := write(file)
-	closeErr := file.Close()
-	if writeErr != nil {
-		_ = os.Remove(path)
-		return "", writeErr
-	}
-	if closeErr != nil {
-		_ = os.Remove(path)
-		return "", closeErr
-	}
 	return "/media/" + filename, nil
+}
+
+// writeImageFile은 새 파일을 채우고 쓰지 못한 파일을 정리합니다.
+func writeImageFile(path string, segments [][]byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	if err != nil {
+		return err
+	}
+	for _, segment := range segments {
+		if _, err := file.Write(segment); err != nil {
+			_ = file.Close()
+			_ = os.Remove(path)
+			return err
+		}
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
 
 // SaveVideo streams an MP4 file to local storage without buffering the video in memory.

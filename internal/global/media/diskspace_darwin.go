@@ -4,10 +4,11 @@ package media
 
 import "golang.org/x/sys/unix"
 
-func diskSpace(directory string) (available, total uint64, err error) {
+func diskSpace(directory string) (diskCapacity, error) {
 	var stat unix.Statfs_t
 	if err := unix.Statfs(directory, &stat); err != nil {
-		return 0, 0, err
+		return diskCapacity{}, err
 	}
-	return stat.Bavail * uint64(stat.Bsize), stat.Blocks * uint64(stat.Bsize), nil
+	block := uint64(stat.Bsize)
+	return diskCapacity{stat.Bavail * block, stat.Blocks * block, stat.Ffree, stat.Files, block}, nil
 }

@@ -15,10 +15,8 @@ import (
 
 const (
 	// Keep the completed file past the maximum preview URL lifetime.
-	videoStorageTTL = 2 * time.Hour
-	// Reservations share a volume. Serialize admission across server processes.
-	videoReservationLock     int64 = 0x5353564944454F
-	videoStorageCleanupLimit       = 100
+	videoStorageTTL          = 2 * time.Hour
+	videoStorageCleanupLimit = 100
 )
 
 var ErrVideoQuotaExceeded = errors.New("video storage quota exceeded")
@@ -38,28 +36,19 @@ func (v *VideoStorage) reserve(ctx context.Context, directory, id, owner string,
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, videoReservationLock); err != nil {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, mediaReservationLock); err != nil {
 		return err
 	}
-	var used, pending int64
-	err = tx.QueryRow(ctx, `SELECT
-		COALESCE((SELECT sum(bytes) FROM media_video_uploads WHERE owner_id=$1), 0)::bigint,
-		COALESCE((SELECT sum(bytes) FROM media_video_uploads WHERE NOT completed), 0)::bigint`, owner).Scan(&used, &pending)
+	var used int64
+	err = tx.QueryRow(ctx, `SELECT COALESCE(sum(bytes), 0)::bigint FROM media_video_uploads WHERE owner_id=$1`, owner).Scan(&used)
 	if err != nil {
 		return err
 	}
 	if size > v.userQuota-used {
 		return ErrVideoQuotaExceeded
 	}
-	available, total, err := videoDiskSpace(directory)
-	if err != nil {
+	if err := requireMediaSpace(ctx, tx, directory, size); err != nil {
 		return err
-	}
-	floor := min(total/minFreeVideoDiskDivisor, maxMinFreeVideoDiskBytes)
-	// The filesystem may already account for some reservations. Subtract the
-	// full pending budget so an accepted write can never escape the free-space check.
-	if available < floor || available-floor < uint64(pending)+uint64(size) {
-		return ErrVideoStorageFull
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO media_video_uploads(id,owner_id,bytes,expires_at)
 		VALUES($1,$2,$3,clock_timestamp()+make_interval(secs=>$4))`, id, owner, size, videoStorageTTL.Seconds()); err != nil {
@@ -167,7 +156,7 @@ func (v *VideoStorage) cleanup(ctx context.Context, directory string) error {
 	return tx.Commit(ctx)
 }
 
-func (s *Store) RunVideoCleanup(ctx context.Context) {
+func (s *Store) RunCleanup(ctx context.Context) {
 	if s.videoStorage == nil {
 		return
 	}
@@ -179,6 +168,12 @@ func (s *Store) RunVideoCleanup(ctx context.Context) {
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			log.Printf("media: video storage cleanup: %v", err)
+		}
+		cleanupCtx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		err = s.cleanupImageReservations(cleanupCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Printf("media: image reservation cleanup: %v", err)
 		}
 		select {
 		case <-ctx.Done():

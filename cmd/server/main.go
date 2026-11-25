@@ -99,7 +99,7 @@ func main() {
 	server := newHTTPServer(cfg.Address, router)
 
 	go serve(server, stop)
-	go mediaStore.RunVideoCleanup(ctx)
+	go mediaStore.RunCleanup(ctx)
 	<-ctx.Done()
 
 	shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)

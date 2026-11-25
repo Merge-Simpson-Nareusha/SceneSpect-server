@@ -49,6 +49,11 @@ func (h *Handler) Register(router *gin.Engine, api *gin.RouterGroup, auth gin.Ha
 }
 
 func (h *Handler) Upload(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
 	const multipartOverhead = 512 << 10
 	maxBody := h.store.MaxBytes() + multipartOverhead
 	if c.Request.ContentLength > maxBody {
@@ -83,9 +88,16 @@ func (h *Handler) Upload(c *gin.Context) {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	imageURL, err := h.store.Save(buffer.Bytes())
-	if err != nil {
+	imageURL, err := h.store.Save(c.Request.Context(), user.ID, buffer.Bytes())
+	switch {
+	case errors.Is(err, media.ErrImageQuotaExceeded), errors.Is(err, media.ErrVideoStorageFull):
+		response.RespondError(c, http.StatusInsufficientStorage, err)
+		return
+	case errors.Is(err, media.ErrInvalidImage):
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+		return
+	case err != nil:
+		response.RespondError(c, http.StatusInternalServerError, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"url": imageURL})
