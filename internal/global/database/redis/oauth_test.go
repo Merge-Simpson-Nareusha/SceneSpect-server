@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
@@ -91,5 +92,32 @@ func TestOAuthPendingLimitAllowsReplacementAfterConsumption(t *testing.T) {
 	}
 	if save(second) != 1 {
 		t.Fatal("consuming a valid state did not make room for another")
+	}
+}
+
+func TestOAuthSignupUpdatePreservesOriginalExpiryAndCannotRecreateState(t *testing.T) {
+	e := testEphemeral(t)
+	ctx := t.Context()
+	id := uuid.NewString()
+	pending := OAuthSignup{Provider: "GOOGLE", BrowserBindingHash: "test-binding-hash"}
+	if err := e.SaveOAuthSignup(ctx, id, pending); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.DeleteOAuthSignup(context.Background(), id) })
+	if err := e.Client.PExpire(ctx, oauthSignupKey(id), time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	pending.Email = "test@example.test"
+	if err := e.UpdateOAuthSignup(ctx, id, pending); err != nil {
+		t.Fatal(err)
+	}
+	if ttl := e.Client.PTTL(ctx, oauthSignupKey(id)).Val(); ttl <= 0 || ttl > time.Minute {
+		t.Fatalf("signup deadline changed: %v", ttl)
+	}
+	if err := e.DeleteOAuthSignup(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.UpdateOAuthSignup(ctx, id, pending); !errors.Is(err, response.ErrState) {
+		t.Fatalf("missing signup state was not rejected: %v", err)
 	}
 }
