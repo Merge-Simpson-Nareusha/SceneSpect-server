@@ -42,9 +42,9 @@ type UseCase interface {
 type OAuthUseCase interface {
 	Begin(context.Context, string, model.OAuthLinkAuthorization, string, string) (string, error)
 	Callback(context.Context, string, string, string, string) (model.OAuthCallbackResult, error)
-	StartEmailVerification(context.Context, string, string, string) (model.VerificationResult, error)
-	VerifyEmail(context.Context, string, string) error
-	CompleteSignup(context.Context, string, string, []model.Consent) (model.Tokens, error)
+	StartEmailVerification(context.Context, string, string, string, model.OAuthBrowserBindings) (model.VerificationResult, error)
+	VerifyEmail(context.Context, string, string, model.OAuthBrowserBindings) error
+	CompleteSignup(context.Context, string, string, []model.Consent, model.OAuthBrowserBindings) (model.Tokens, error)
 }
 
 // AuthHandler는 인증 요청을 service에 전달하고 JSON 응답과 쿠키를 구성합니다.

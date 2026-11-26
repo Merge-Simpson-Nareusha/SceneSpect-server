@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -38,6 +39,7 @@ type OAuthCache interface {
 	SaveOAuthState(context.Context, string, string, redisdb.OAuthState) error
 	ConsumeOAuthState(context.Context, string, string, string) (redisdb.OAuthState, error)
 	SaveOAuthSignup(context.Context, string, redisdb.OAuthSignup) error
+	UpdateOAuthSignup(context.Context, string, redisdb.OAuthSignup) error
 	OAuthSignup(context.Context, string) (redisdb.OAuthSignup, error)
 	DeleteOAuthSignup(context.Context, string) error
 }
@@ -199,15 +201,34 @@ func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState, b
 		identity.AvatarURL = ""
 	}
 	pending := redisdb.OAuthSignup{Provider: config.name, Subject: identity.Subject, Email: identity.Email,
-		EmailVerified: identity.EmailVerified, Nickname: identity.Nickname, AvatarURL: identity.AvatarURL}
+		EmailVerified: identity.EmailVerified, Nickname: identity.Nickname, AvatarURL: identity.AvatarURL,
+		BrowserBindingHash: state.BrowserBindingHash}
 	if err = s.cache.SaveOAuthSignup(ctx, sessionID, pending); err != nil {
 		return model.OAuthCallbackResult{}, err
 	}
 	return model.OAuthCallbackResult{SignupSessionID: sessionID, EmailRequired: !pending.EmailVerified}, nil
 }
 
-func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionID, email, requestIP string) (model.VerificationResult, error) {
-	pending, err := s.cache.OAuthSignup(ctx, oauthSessionID)
+func (s *OAuthService) pendingSignup(ctx context.Context, id string, cookies model.OAuthBrowserBindings) (redisdb.OAuthSignup, error) {
+	if cookies.Default == "" && cookies.Apple == "" {
+		return redisdb.OAuthSignup{}, model.ErrUnauthorized
+	}
+	pending, err := s.cache.OAuthSignup(ctx, id)
+	if err != nil {
+		return redisdb.OAuthSignup{}, err
+	}
+	binding := cookies.Default
+	if pending.Provider == "APPLE" {
+		binding = cookies.Apple
+	}
+	if binding == "" || subtle.ConstantTimeCompare([]byte(security.TokenHash(binding)), []byte(pending.BrowserBindingHash)) != 1 {
+		return redisdb.OAuthSignup{}, model.ErrUnauthorized
+	}
+	return pending, nil
+}
+
+func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionID, email, requestIP string, cookies model.OAuthBrowserBindings) (model.VerificationResult, error) {
+	pending, err := s.pendingSignup(ctx, oauthSessionID, cookies)
 	if err != nil {
 		return model.VerificationResult{}, err
 	}
@@ -236,14 +257,14 @@ func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionI
 		return model.VerificationResult{}, model.ErrConflict
 	}
 	pending.Email = normalized
-	if err = s.cache.SaveOAuthSignup(ctx, oauthSessionID, pending); err != nil {
+	if err = s.cache.UpdateOAuthSignup(ctx, oauthSessionID, pending); err != nil {
 		return model.VerificationResult{}, err
 	}
 	return s.emailFlow.SendSignupCode(ctx, pending.SignupSessionID, requestIP)
 }
 
-func (s *OAuthService) VerifyEmail(ctx context.Context, oauthSessionID, code string) error {
-	pending, err := s.cache.OAuthSignup(ctx, oauthSessionID)
+func (s *OAuthService) VerifyEmail(ctx context.Context, oauthSessionID, code string, cookies model.OAuthBrowserBindings) error {
+	pending, err := s.pendingSignup(ctx, oauthSessionID, cookies)
 	if err != nil {
 		return err
 	}
@@ -253,8 +274,8 @@ func (s *OAuthService) VerifyEmail(ctx context.Context, oauthSessionID, code str
 	return s.emailFlow.VerifySignupCode(ctx, pending.SignupSessionID, code)
 }
 
-func (s *OAuthService) CompleteSignup(ctx context.Context, oauthSessionID, nickname string, consents []model.Consent) (model.Tokens, error) {
-	pending, err := s.cache.OAuthSignup(ctx, oauthSessionID)
+func (s *OAuthService) CompleteSignup(ctx context.Context, oauthSessionID, nickname string, consents []model.Consent, cookies model.OAuthBrowserBindings) (model.Tokens, error) {
+	pending, err := s.pendingSignup(ctx, oauthSessionID, cookies)
 	if err != nil {
 		return model.Tokens{}, err
 	}

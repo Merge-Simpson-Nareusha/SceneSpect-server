@@ -100,3 +100,8 @@ type OAuthLinkAuthorization struct {
 	SessionID       string
 	PasswordVersion int64
 }
+
+type OAuthBrowserBindings struct {
+	Default string
+	Apple   string
+}

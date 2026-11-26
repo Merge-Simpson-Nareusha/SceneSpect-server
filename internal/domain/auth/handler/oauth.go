@@ -119,7 +119,8 @@ func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
 		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=denied")
 		return
 	}
-	browserBinding := h.oauthBrowserCookie(c, provider).Value
+	browserCookie := h.oauthBrowserCookie(c, provider)
+	browserBinding := browserCookie.Value
 	if browserBinding == "" {
 		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=invalid_response")
 		return
@@ -140,10 +141,22 @@ func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
 		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/callback?provider="+url.QueryEscape(provider))
 		return
 	}
+	// URL에는 가입 식별자만 두고 자격 증명은 발급 브라우저의 HttpOnly 쿠키에 유지합니다.
+	browserCookie.MaxAge = int(redisdb.OAuthSignupTTL.Seconds())
+	http.SetCookie(c.Writer, &browserCookie)
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
 	query := url.Values{}
 	query.Set("oauthSessionId", result.SignupSessionID)
 	query.Set("emailRequired", map[bool]string{true: "true", false: "false"}[result.EmailRequired])
 	c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/complete?"+query.Encode())
+}
+
+func (h *AuthHandler) oauthSignupCookies(c *gin.Context) model.OAuthBrowserBindings {
+	return model.OAuthBrowserBindings{
+		Default: h.oauthBrowserCookie(c, "").Value,
+		Apple:   h.oauthBrowserCookie(c, "apple").Value,
+	}
 }
 
 func (h *AuthHandler) OAuthEmailSend(c *gin.Context) {
@@ -151,7 +164,7 @@ func (h *AuthHandler) OAuthEmailSend(c *gin.Context) {
 	if !response.BindJSON(c, &request) {
 		return
 	}
-	result, err := h.oauth.StartEmailVerification(c.Request.Context(), request.OAuthSessionID, request.Email, requestIP(c))
+	result, err := h.oauth.StartEmailVerification(c.Request.Context(), request.OAuthSessionID, request.Email, requestIP(c), h.oauthSignupCookies(c))
 	if err != nil {
 		respondError(c, statusFor(err), err)
 		return
@@ -164,7 +177,7 @@ func (h *AuthHandler) OAuthEmailVerify(c *gin.Context) {
 	if !response.BindJSON(c, &request) {
 		return
 	}
-	if err := h.oauth.VerifyEmail(c.Request.Context(), request.OAuthSessionID, request.Code); err != nil {
+	if err := h.oauth.VerifyEmail(c.Request.Context(), request.OAuthSessionID, request.Code, h.oauthSignupCookies(c)); err != nil {
 		respondError(c, statusFor(err), err)
 		return
 	}
@@ -176,7 +189,7 @@ func (h *AuthHandler) OAuthComplete(c *gin.Context) {
 	if !response.BindJSON(c, &request) {
 		return
 	}
-	tokens, err := h.oauth.CompleteSignup(c.Request.Context(), request.OAuthSessionID, request.Nickname, request.Consents)
+	tokens, err := h.oauth.CompleteSignup(c.Request.Context(), request.OAuthSessionID, request.Nickname, request.Consents, h.oauthSignupCookies(c))
 	if err != nil {
 		respondError(c, statusFor(err), err)
 		return

@@ -32,13 +32,14 @@ type OAuthState struct {
 }
 
 type OAuthSignup struct {
-	Provider        string `json:"provider"`
-	Subject         string `json:"subject"`
-	Email           string `json:"email"`
-	EmailVerified   bool   `json:"emailVerified"`
-	Nickname        string `json:"nickname"`
-	AvatarURL       string `json:"avatarUrl"`
-	SignupSessionID string `json:"signupSessionId,omitempty"`
+	Provider           string `json:"provider"`
+	Subject            string `json:"subject"`
+	Email              string `json:"email"`
+	EmailVerified      bool   `json:"emailVerified"`
+	Nickname           string `json:"nickname"`
+	AvatarURL          string `json:"avatarUrl"`
+	SignupSessionID    string `json:"signupSessionId,omitempty"`
+	BrowserBindingHash string `json:"browserBindingHash"`
 }
 
 // Redis가 상태 저장과 IP·전체 한도를 한 번에 적용해 여러 서버에서도 같은 한도를 사용합니다.
@@ -105,6 +106,18 @@ func (e Ephemeral) SaveOAuthSignup(ctx context.Context, session string, value OA
 		return err
 	}
 	return e.Client.Set(ctx, oauthSignupKey(session), encoded, OAuthSignupTTL).Err()
+}
+
+func (e Ephemeral) UpdateOAuthSignup(ctx context.Context, session string, value OAuthSignup) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	err = e.Client.SetArgs(ctx, oauthSignupKey(session), encoded, goredis.SetArgs{Mode: "XX", KeepTTL: true}).Err()
+	if errors.Is(err, goredis.Nil) {
+		return response.ErrState
+	}
+	return err
 }
 
 func (e Ephemeral) OAuthSignup(ctx context.Context, session string) (OAuthSignup, error) {
