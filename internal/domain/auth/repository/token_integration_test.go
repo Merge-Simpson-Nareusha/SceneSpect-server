@@ -16,7 +16,8 @@ import (
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/migrations"
 )
 
-func TestPasswordResetInvalidatesAccessAndRejectsStaleSessionIssue(t *testing.T) {
+func sessionRepositoryFixture(t *testing.T) (context.Context, *PostgresAuthRepository, string) {
+	t.Helper()
 	databaseURL := os.Getenv("SCENESPECT_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("SCENESPECT_TEST_DATABASE_URL is not set")
@@ -29,14 +30,17 @@ func TestPasswordResetInvalidatesAccessAndRejectsStaleSessionIssue(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	id := uuid.NewString()
 	if _, err := pool.Exec(ctx, "INSERT INTO users(id,email,username,nickname) VALUES($1,$2,$3,$3)", id, id+"@example.test", id); err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Exec(ctx, "DELETE FROM users WHERE id=$1", id)
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, "DELETE FROM users WHERE id=$1", id) })
+	return ctx, NewPostgresAuthRepository(pool), id
+}
 
-	repo := NewPostgresAuthRepository(pool)
+func TestPasswordResetInvalidatesAccessAndRejectsStaleSessionIssue(t *testing.T) {
+	ctx, repo, id := sessionRepositoryFixture(t)
 	manager := security.TokenManager{Key: []byte("test-key-for-session-version-check"), Issuer: "test", Audience: "test", TTL: time.Minute}
 	auth := service.NewAuthService(repo, nil, nil, manager, nil, 0, time.Hour)
 	oldUser, err := repo.UserByID(ctx, id)
@@ -80,5 +84,34 @@ func TestPasswordResetInvalidatesAccessAndRejectsStaleSessionIssue(t *testing.T)
 	}
 	if user, err := auth.Authenticate(ctx, fresh.AccessToken); err != nil || user.PasswordVersion != newVersion {
 		t.Fatalf("access reissued for current version: %+v, %v", user, err)
+	}
+}
+
+func TestLogoutRevokesRotatedSessionAndPreservesOtherSession(t *testing.T) {
+	ctx, repo, id := sessionRepositoryFixture(t)
+	manager := security.TokenManager{Key: []byte("test-key-for-session-logout"), Issuer: "test", Audience: "test", TTL: time.Minute}
+	auth := service.NewAuthService(repo, nil, nil, manager, nil, 0, time.Hour)
+	user, err := repo.UserByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, other := uuid.NewString(), uuid.NewString()
+	for _, raw := range []string{current, other} {
+		if err := repo.InsertRefresh(ctx, id, uuid.NewString(), raw, time.Now().Add(time.Hour), user.PasswordVersion); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rotated, err := auth.Refresh(ctx, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Logout(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.Refresh(ctx, rotated.RefreshToken); !errors.Is(err, model.ErrUnauthorized) {
+		t.Fatalf("rotated token after logout: %v", err)
+	}
+	if _, err := auth.Refresh(ctx, other); err != nil {
+		t.Fatalf("unrelated session was affected: %v", err)
 	}
 }
