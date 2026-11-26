@@ -100,6 +100,7 @@ func main() {
 
 	go serve(server, stop)
 	go mediaStore.RunCleanup(ctx)
+	go authRepository.RunRefreshCleanup(ctx)
 	<-ctx.Done()
 
 	shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
