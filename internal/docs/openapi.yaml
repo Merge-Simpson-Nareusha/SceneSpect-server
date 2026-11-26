@@ -840,6 +840,51 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "서버 오류가 발생했습니다"}
+  /api/v1/auth/me/theme:
+    patch:
+      tags: [Auth]
+      summary: 내 화면 테마 변경
+      description: 저장된 값은 GET /api/v1/auth/me의 user.displayTheme에 반영됩니다. 기존 /api/v1/auth/me/display-theme에서도 동일하게 변경할 수 있습니다.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayTheme]
+              properties:
+                displayTheme: { type: string, enum: [LIGHT, DARK, SYSTEM] }
+            example: { displayTheme: DARK }
+      responses:
+        '200':
+          description: 화면 테마가 저장된 사용자 정보
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user:
+                    type: object
+                    required: [displayTheme]
+                    properties:
+                      displayTheme: { type: string, enum: [LIGHT, DARK, SYSTEM] }
+        '400':
+          description: 화면 테마가 누락되었거나 허용되지 않는 값임
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /api/v1/auth/me/password:
     post:
       tags: [Auth]
@@ -1510,10 +1555,16 @@ paths:
         - { name: query, in: query, description: 프로젝트 이름 부분 검색어, schema: { type: string, maxLength: 100 } }
       responses:
         '200':
-          description: TEAM 프로젝트와 사용자에게 권한이 부여된 SELECTED 프로젝트 목록
+          description: TEAM 프로젝트와 사용자에게 권한이 부여된 SELECTED 프로젝트 목록. 마이페이지는 status가 IN_PROGRESS인 프로젝트를 표시할 수 있습니다.
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [projects]
+                properties:
+                  projects:
+                    type: array
+                    items: { $ref: '#/components/schemas/Project' }
               example:
                 {
                   "projects": [
@@ -1525,6 +1576,7 @@ paths:
                       "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
                       "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1799999999&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                       "visibility": "TEAM",
+                      "status": "IN_PROGRESS",
                       "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                       "accessLevel": "MANAGER",
                       "createdAt": "2026-10-27T07:00:00Z",
@@ -1565,10 +1617,14 @@ paths:
               visibility: "TEAM"
       responses:
         '201':
-          description: 생성된 프로젝트
+          description: 생성된 프로젝트. 초기 상태는 IN_PROGRESS입니다.
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [project]
+                properties:
+                  project: { $ref: '#/components/schemas/Project' }
               example:
                 {
                   "project": {
@@ -1579,6 +1635,7 @@ paths:
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
                     "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1799999999&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "visibility": "TEAM",
+                    "status": "IN_PROGRESS",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
                     "createdAt": "2026-10-27T07:00:00Z",
@@ -1625,7 +1682,11 @@ paths:
           description: 프로젝트 상세 정보와 사용자의 접근 수준. TEAM 공개는 팀원에게 읽기 권한을 부여
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [project]
+                properties:
+                  project: { $ref: '#/components/schemas/Project' }
               example:
                 {
                   "project": {
@@ -1636,6 +1697,7 @@ paths:
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
                     "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1799999999&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "visibility": "TEAM",
+                    "status": "IN_PROGRESS",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
                     "createdAt": "2026-10-27T07:00:00Z",
@@ -1659,18 +1721,24 @@ paths:
     patch:
       tags: [Projects]
       summary: 프로젝트 정보 수정
+      description: status만 보내면 상태만 변경합니다. 이름과 다른 설정을 수정하는 기존 요청에서는 name이 필요하고 status를 생략하면 저장된 상태를 유지합니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ProjectInput' }
+            example: { status: PAUSED }
       responses:
         '200':
           description: 수정된 프로젝트
           content:
             application/json:
-              schema: { type: object }
+              schema:
+                type: object
+                required: [project]
+                properties:
+                  project: { $ref: '#/components/schemas/Project' }
               example:
                 {
                   "project": {
@@ -1681,6 +1749,7 @@ paths:
                     "thumbnailUrl": "https://sspect.jylabs.dev/media/550e8400-e29b-41d4-a716-446655440021.jpg",
                     "videoUrl": "/media/550e8400-e29b-41d4-a716-446655440022.mp4?expires=1799999999&signature=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "visibility": "TEAM",
+                    "status": "PAUSED",
                     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
                     "accessLevel": "MANAGER",
                     "createdAt": "2026-10-27T07:00:00Z",
@@ -1695,7 +1764,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "접근 권한이 없습니다"}
         '400':
-          description: 요청 본문 형식이 잘못되었거나 필수 입력값이 누락됨
+          description: 요청 본문 형식, 필수 입력값 또는 상태 값이 올바르지 않음
           content:
             application/json:
               schema:
@@ -3420,14 +3489,42 @@ components:
       type: object
       required: [accept]
       properties: { accept: { type: boolean } }
+    ProjectStatus:
+      type: string
+      enum: [IN_PROGRESS, PAUSED, COMPLETED]
+      description: 프로젝트 진행 상태입니다. 기존 프로젝트와 신규 프로젝트의 기본 상태는 IN_PROGRESS입니다.
+    Project:
+      type: object
+      required: [id, teamId, name, description, visibility, status, createdBy, accessLevel, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        teamId: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        thumbnailUrl: { type: string }
+        videoUrl: { type: string }
+        visibility: { type: string, enum: [TEAM, SELECTED] }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
+        createdBy: { type: string, format: uuid }
+        accessLevel: { type: string, enum: [VIEWER, EDITOR, MANAGER] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ProjectInput:
       type: object
-      required: [name]
+      anyOf:
+        - required: [name]
+        - required: [status]
+          not:
+            anyOf:
+              - required: [description]
+              - required: [thumbnailUrl]
+              - required: [visibility]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 8000 }
         thumbnailUrl: { type: string, format: uri, nullable: true }
-        visibility: { type: string, enum: [TEAM, SELECTED], default: TEAM, description: 생성 시 기본값은 TEAM입니다. 수정 시 생략하면 기존 범위를 유지합니다. TEAM은 팀 전체 읽기 허용, SELECTED는 지정 멤버만 접근 }
+        visibility: { type: string, enum: [TEAM, SELECTED], description: 생략하면 기존 공개 범위를 유지합니다. TEAM은 팀 전체 읽기 허용, SELECTED는 지정 멤버만 접근 }
+        status: { $ref: '#/components/schemas/ProjectStatus' }
     ProjectCreateInput:
       type: object
       required: [name]

@@ -59,8 +59,8 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, teamID string, 
 	var project model.Project
 	err = tx.QueryRow(ctx, `INSERT INTO projects(id,team_id,name,description,thumbnail_url,video_url,visibility,created_by)
 		VALUES(gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7)
-		RETURNING id,team_id,name,description,thumbnail_url,video_url,visibility,created_by,created_at,updated_at`, teamID, input.Name, input.Description, input.ThumbnailURL, input.VideoURL, input.Visibility, userID).
-		Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.CreatedBy, &project.CreatedAt, &project.UpdatedAt)
+		RETURNING id,team_id,name,description,thumbnail_url,video_url,visibility,status,created_by,created_at,updated_at`, teamID, input.Name, input.Description, input.ThumbnailURL, input.VideoURL, input.Visibility, userID).
+		Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.Status, &project.CreatedBy, &project.CreatedAt, &project.UpdatedAt)
 	if err != nil {
 		return model.Project{}, normalizeError(err)
 	}
@@ -89,7 +89,7 @@ func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort, que
 	if sort == "name" {
 		order = "lower(p.name),p.id"
 	}
-	rows, err := r.Pool.Query(ctx, `SELECT p.id,p.team_id,p.name,p.description,p.thumbnail_url,p.video_url,p.visibility,p.created_by,
+	rows, err := r.Pool.Query(ctx, `SELECT p.id,p.team_id,p.name,p.description,p.thumbnail_url,p.video_url,p.visibility,p.status,p.created_by,
 		CASE WHEN tm.role IN ('LEADER','DEPUTY') THEN 'MANAGER' WHEN pp.access_level IS NOT NULL THEN pp.access_level WHEN p.visibility='TEAM' THEN 'VIEWER' ELSE '' END,
 		p.created_at,p.updated_at
 		FROM projects p JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=$2
@@ -104,7 +104,7 @@ func (r *PostgresRepository) List(ctx context.Context, userID, teamID, sort, que
 	projects := make([]model.Project, 0)
 	for rows.Next() {
 		var project model.Project
-		if err := rows.Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.CreatedBy, &project.AccessLevel, &project.CreatedAt, &project.UpdatedAt); err != nil {
+		if err := rows.Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.Status, &project.CreatedBy, &project.AccessLevel, &project.CreatedAt, &project.UpdatedAt); err != nil {
 			return nil, err
 		}
 		projects = append(projects, project)
@@ -235,13 +235,13 @@ func (r *PostgresRepository) SetCurrentVersion(ctx context.Context, userID, proj
 
 func (r *PostgresRepository) Get(ctx context.Context, userID, projectID string) (model.Project, error) {
 	var project model.Project
-	err := r.Pool.QueryRow(ctx, `SELECT p.id,p.team_id,p.name,p.description,p.thumbnail_url,p.video_url,p.visibility,p.created_by,
+	err := r.Pool.QueryRow(ctx, `SELECT p.id,p.team_id,p.name,p.description,p.thumbnail_url,p.video_url,p.visibility,p.status,p.created_by,
 		CASE WHEN tm.role IN ('LEADER','DEPUTY') THEN 'MANAGER' WHEN pp.access_level IS NOT NULL THEN pp.access_level WHEN p.visibility='TEAM' THEN 'VIEWER' ELSE '' END,
 		p.created_at,p.updated_at
 		FROM projects p JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=$2
 		LEFT JOIN project_permissions pp ON pp.project_id=p.id AND pp.user_id=$2
 		WHERE p.id=$1 AND (tm.role IN ('LEADER','DEPUTY') OR pp.access_level IS NOT NULL OR p.visibility='TEAM')`, projectID, userID).
-		Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.CreatedBy, &project.AccessLevel, &project.CreatedAt, &project.UpdatedAt)
+		Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.Status, &project.CreatedBy, &project.AccessLevel, &project.CreatedAt, &project.UpdatedAt)
 	return project, normalizeError(err)
 }
 
@@ -253,17 +253,22 @@ func (r *PostgresRepository) Update(ctx context.Context, userID, projectID strin
 	if current.AccessLevel != model.ManagerAccess && current.AccessLevel != model.EditorAccess {
 		return model.Project{}, model.ErrForbidden
 	}
-	if input.Visibility == "" {
-		input.Visibility = current.Visibility
-	}
 	var project model.Project
-	err = r.Pool.QueryRow(ctx, `UPDATE projects p SET name=$1,description=$2,thumbnail_url=$3,visibility=$4,updated_at=now()
+	// 상태만 수정할 때는 현재 설정을 같은 UPDATE에서 유지합니다.
+	err = r.Pool.QueryRow(ctx, `UPDATE projects p SET
+		name=COALESCE($1,p.name),
+		description=CASE WHEN $1 IS NULL THEN p.description ELSE COALESCE($2,'') END,
+		thumbnail_url=CASE WHEN $1 IS NULL THEN p.thumbnail_url ELSE $3 END,
+		visibility=COALESCE(NULLIF($4,''),p.visibility),
+		status=COALESCE(NULLIF($7,''),p.status),
+		updated_at=now()
 		WHERE p.id=$5 AND EXISTS (
 			SELECT 1 FROM team_members tm LEFT JOIN project_permissions pp ON pp.project_id=p.id AND pp.user_id=tm.user_id
 			WHERE tm.team_id=p.team_id AND tm.user_id=$6 AND (tm.role IN ('LEADER','DEPUTY') OR pp.access_level='EDITOR')
 		)
-		RETURNING p.id,p.team_id,p.name,p.description,p.thumbnail_url,p.video_url,p.visibility,p.created_by,p.updated_at`, input.Name, input.Description, input.ThumbnailURL, input.Visibility, projectID, userID).
-		Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.CreatedBy, &project.UpdatedAt)
+		RETURNING p.id,p.team_id,p.name,p.description,p.thumbnail_url,p.video_url,p.visibility,p.status,p.created_by,p.updated_at`,
+		input.Name, input.Description, input.ThumbnailURL, input.Visibility, projectID, userID, input.Status).
+		Scan(&project.ID, &project.TeamID, &project.Name, &project.Description, &project.ThumbnailURL, &project.VideoURL, &project.Visibility, &project.Status, &project.CreatedBy, &project.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			if _, lookupErr := r.Get(ctx, userID, projectID); lookupErr == nil {
