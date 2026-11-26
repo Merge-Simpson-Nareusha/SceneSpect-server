@@ -156,12 +156,26 @@ func (s *ProjectService) Get(ctx context.Context, userID, projectID string) (mod
 }
 
 func (s *ProjectService) Update(ctx context.Context, userID, projectID string, input model.UpdateProject) (model.Project, error) {
-	input.Name = strings.TrimSpace(input.Name)
-	input.Description = strings.TrimSpace(input.Description)
-	// 빈 visibility는 기존 값을 유지합니다. repository가 권한 확인용으로 이미 현재 프로젝트를 조회하므로
-	// 여기서 다시 조회하지 않고 repository에서 채웁니다.
-	if !validText(input.Name, 1, 100) || !validText(input.Description, 0, 8000) || !validOptionalURL(input.ThumbnailURL) || (input.Visibility != "" && !validVisibility(input.Visibility)) {
+	if input.Status != "" && !input.Status.Valid() {
 		return model.Project{}, model.ErrInvalid
+	}
+	if input.Name == nil {
+		if input.Status == "" || input.Description != nil || input.ThumbnailURL != nil || input.Visibility != "" {
+			return model.Project{}, model.ErrInvalid
+		}
+		return s.repository.Update(ctx, userID, projectID, input)
+	}
+	name := strings.TrimSpace(*input.Name)
+	if !validText(name, 1, 100) || !validOptionalURL(input.ThumbnailURL) || (input.Visibility != "" && !validVisibility(input.Visibility)) {
+		return model.Project{}, model.ErrInvalid
+	}
+	input.Name = &name
+	if input.Description != nil {
+		description := strings.TrimSpace(*input.Description)
+		if !validText(description, 0, 8000) {
+			return model.Project{}, model.ErrInvalid
+		}
+		input.Description = &description
 	}
 	return s.repository.Update(ctx, userID, projectID, input)
 }

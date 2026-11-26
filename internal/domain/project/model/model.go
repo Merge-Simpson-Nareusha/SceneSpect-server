@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/response"
@@ -27,6 +28,36 @@ const (
 	SelectedVisibility Visibility = "SELECTED"
 )
 
+type ProjectStatus string
+
+const (
+	InProgressStatus ProjectStatus = "IN_PROGRESS"
+	PausedStatus     ProjectStatus = "PAUSED"
+	CompletedStatus  ProjectStatus = "COMPLETED"
+)
+
+func (s ProjectStatus) Valid() bool {
+	switch s {
+	case InProgressStatus, PausedStatus, CompletedStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *ProjectStatus) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	status := ProjectStatus(value)
+	if !status.Valid() {
+		return ErrInvalid
+	}
+	*s = status
+	return nil
+}
+
 type RequestStatus string
 
 const (
@@ -36,17 +67,18 @@ const (
 )
 
 type Project struct {
-	ID           string      `json:"id"`
-	TeamID       string      `json:"teamId"`
-	Name         string      `json:"name"`
-	Description  string      `json:"description"`
-	ThumbnailURL *string     `json:"thumbnailUrl,omitempty"`
-	VideoURL     *string     `json:"videoUrl,omitempty"`
-	Visibility   Visibility  `json:"visibility"`
-	CreatedBy    string      `json:"createdBy"`
-	AccessLevel  AccessLevel `json:"accessLevel"`
-	CreatedAt    time.Time   `json:"createdAt"`
-	UpdatedAt    time.Time   `json:"updatedAt"`
+	ID           string        `json:"id"`
+	TeamID       string        `json:"teamId"`
+	Name         string        `json:"name"`
+	Description  string        `json:"description"`
+	ThumbnailURL *string       `json:"thumbnailUrl,omitempty"`
+	VideoURL     *string       `json:"videoUrl,omitempty"`
+	Visibility   Visibility    `json:"visibility"`
+	Status       ProjectStatus `json:"status"`
+	CreatedBy    string        `json:"createdBy"`
+	AccessLevel  AccessLevel   `json:"accessLevel"`
+	CreatedAt    time.Time     `json:"createdAt"`
+	UpdatedAt    time.Time     `json:"updatedAt"`
 }
 
 type AnalysisStatus string
@@ -104,10 +136,11 @@ type UpdateApprovalSettings struct {
 }
 
 type UpdateProject struct {
-	Name         string     `json:"name" binding:"required"`
-	Description  string     `json:"description"`
-	ThumbnailURL *string    `json:"thumbnailUrl"`
-	Visibility   Visibility `json:"visibility"`
+	Name         *string       `json:"name"`
+	Description  *string       `json:"description"`
+	ThumbnailURL *string       `json:"thumbnailUrl"`
+	Visibility   Visibility    `json:"visibility"`
+	Status       ProjectStatus `json:"status"`
 }
 
 type AccessRequest struct {
