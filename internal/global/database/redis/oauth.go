@@ -26,6 +26,8 @@ type OAuthState struct {
 	Verifier           string `json:"verifier"`
 	Nonce              string `json:"nonce"`
 	UserID             string `json:"userId,omitempty"`
+	SessionID          string `json:"sessionId,omitempty"`
+	PasswordVersion    int64  `json:"passwordVersion,omitempty"`
 	BrowserBindingHash string `json:"browserBindingHash"`
 }
 

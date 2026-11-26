@@ -24,10 +24,36 @@ func (r *PostgresAuthRepository) UserByOAuth(ctx context.Context, provider, prov
 	return current, err
 }
 
-func (r *PostgresAuthRepository) LinkOAuthAccount(ctx context.Context, userID, provider, providerUserID string) error {
-	tag, err := r.Pool.Exec(ctx, `INSERT INTO oauth_accounts(provider,provider_user_id,user_id) VALUES($1,$2,$3)
+func (r *PostgresAuthRepository) LinkOAuthAccount(ctx context.Context, link model.OAuthLinkAuthorization, provider, providerUserID string) error {
+	if link.UserID == "" || link.SessionID == "" || link.PasswordVersion < 1 {
+		return model.ErrUnauthorized
+	}
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// 연결과 비밀번호 재설정·로그아웃은 같은 사용자 행을 잠급니다.
+	_, version, err := lockSessionUser(ctx, tx, link.UserID)
+	if err != nil {
+		return err
+	}
+	if version != link.PasswordVersion {
+		return model.ErrUnauthorized
+	}
+	var active bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM refresh_tokens
+		WHERE user_id=$1 AND family_id=$2 AND revoked_at IS NULL AND expires_at>clock_timestamp())`,
+		link.UserID, link.SessionID).Scan(&active)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return model.ErrUnauthorized
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO oauth_accounts(provider,provider_user_id,user_id) VALUES($1,$2,$3)
 		ON CONFLICT(provider,provider_user_id) DO UPDATE SET user_id=EXCLUDED.user_id
-		WHERE oauth_accounts.user_id=EXCLUDED.user_id`, provider, providerUserID, userID)
+		WHERE oauth_accounts.user_id=EXCLUDED.user_id`, provider, providerUserID, link.UserID)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return model.ErrConflict
@@ -37,7 +63,7 @@ func (r *PostgresAuthRepository) LinkOAuthAccount(ctx context.Context, userID, p
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (r *PostgresAuthRepository) CreateOAuthUserWithTerms(ctx context.Context, provider, providerUserID, email, nickname, avatarURL string, consents []model.Consent) (model.User, error) {

@@ -28,9 +28,8 @@ import (
 )
 
 type OAuthRepository interface {
-	UserByID(context.Context, string) (model.User, error)
 	UserByOAuth(context.Context, string, string) (model.User, error)
-	LinkOAuthAccount(context.Context, string, string, string) error
+	LinkOAuthAccount(context.Context, model.OAuthLinkAuthorization, string, string) error
 	CreateOAuthUserWithTerms(context.Context, string, string, string, string, string, []model.Consent) (model.User, error)
 	InsertRefresh(context.Context, string, string, string, time.Time, int64) error
 }
@@ -98,7 +97,7 @@ func NewOAuthService(repo OAuthRepository, cache OAuthCache, emailFlow SignupEma
 		apiBaseURL: cfg.APIBaseURL, webOrigin: cfg.WebOrigin, providers: providers, client: &http.Client{Timeout: 12 * time.Second}}
 }
 
-func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID, browserBinding, requestIP string) (string, error) {
+func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OAuthLinkAuthorization, browserBinding, requestIP string) (string, error) {
 	config, ok := s.providers[strings.ToLower(provider)]
 	if !ok || config.clientID == "" {
 		return "", model.ErrNotFound
@@ -110,7 +109,10 @@ func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID, browserB
 	if err != nil {
 		return "", err
 	}
-	value := redisdb.OAuthState{Provider: config.name, UserID: linkUserID, BrowserBindingHash: security.TokenHash(browserBinding)}
+	value := redisdb.OAuthState{
+		Provider: config.name, BrowserBindingHash: security.TokenHash(browserBinding),
+		UserID: link.UserID, SessionID: link.SessionID, PasswordVersion: link.PasswordVersion,
+	}
 	if config.name == "X" || config.name == "GOOGLE" {
 		value.Verifier, err = security.RandomToken()
 		if err != nil {
@@ -168,18 +170,11 @@ func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState, b
 		return model.OAuthCallbackResult{}, err
 	}
 	if state.UserID != "" {
-		if err = s.repository.LinkOAuthAccount(ctx, state.UserID, config.name, identity.Subject); err != nil {
+		link := model.OAuthLinkAuthorization{UserID: state.UserID, SessionID: state.SessionID, PasswordVersion: state.PasswordVersion}
+		if err = s.repository.LinkOAuthAccount(ctx, link, config.name, identity.Subject); err != nil {
 			return model.OAuthCallbackResult{}, err
 		}
-		user, err := s.repository.UserByID(ctx, state.UserID)
-		if err != nil || isBlocked(user) {
-			return model.OAuthCallbackResult{}, model.ErrUnauthorized
-		}
-		tokens, err := s.issueTokens(ctx, user)
-		if err != nil {
-			return model.OAuthCallbackResult{}, err
-		}
-		return model.OAuthCallbackResult{Tokens: &tokens}, nil
+		return model.OAuthCallbackResult{Linked: true}, nil
 	}
 	user, err := s.repository.UserByOAuth(ctx, config.name, identity.Subject)
 	if err == nil {

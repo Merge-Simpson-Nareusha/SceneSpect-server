@@ -74,5 +74,6 @@ func (s *AuthService) Authenticate(ctx context.Context, accessToken string) (mod
 	if err != nil || isBlocked(current) || current.PasswordVersion != *claims.PasswordVersion {
 		return model.User{}, model.ErrUnauthorized
 	}
+	current.SessionID = claims.SessionID
 	return current, nil
 }

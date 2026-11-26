@@ -32,7 +32,7 @@ type oauthCompleteRequest struct {
 }
 
 func (h *AuthHandler) OAuthStart(c *gin.Context) {
-	authorizationURL, err := h.beginOAuth(c, "")
+	authorizationURL, err := h.beginOAuth(c, model.OAuthLinkAuthorization{})
 	if err != nil {
 		respondError(c, statusFor(err), err)
 		return
@@ -46,7 +46,9 @@ func (h *AuthHandler) OAuthLinkStart(c *gin.Context) {
 		response.Unauthorized(c)
 		return
 	}
-	authorizationURL, err := h.beginOAuth(c, user.ID)
+	authorizationURL, err := h.beginOAuth(c, model.OAuthLinkAuthorization{
+		UserID: user.ID, SessionID: user.SessionID, PasswordVersion: user.PasswordVersion,
+	})
 	if err != nil {
 		respondError(c, statusFor(err), err)
 		return
@@ -54,7 +56,7 @@ func (h *AuthHandler) OAuthLinkStart(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"authorizationUrl": authorizationURL})
 }
 
-func (h *AuthHandler) beginOAuth(c *gin.Context, linkUserID string) (string, error) {
+func (h *AuthHandler) beginOAuth(c *gin.Context, link model.OAuthLinkAuthorization) (string, error) {
 	provider := c.Param("provider")
 	cookie := h.oauthBrowserCookie(c, provider)
 	if cookie.Value == "" {
@@ -64,7 +66,7 @@ func (h *AuthHandler) beginOAuth(c *gin.Context, linkUserID string) (string, err
 			return "", err
 		}
 	}
-	authorizationURL, err := h.oauth.Begin(c.Request.Context(), provider, linkUserID, cookie.Value, requestIP(c))
+	authorizationURL, err := h.oauth.Begin(c.Request.Context(), provider, link, cookie.Value, requestIP(c))
 	if err != nil {
 		return "", err
 	}
@@ -133,6 +135,8 @@ func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
 	}
 	if result.Tokens != nil {
 		h.setRefreshCookie(c, result.Tokens.RefreshToken, result.Tokens.RefreshExpiresAt)
+	}
+	if result.Tokens != nil || result.Linked {
 		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/callback?provider="+url.QueryEscape(provider))
 		return
 	}
