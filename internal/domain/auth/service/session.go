@@ -58,10 +58,10 @@ func (s *AuthService) Refresh(ctx context.Context, raw string) (model.Tokens, er
 
 // # 로그아웃 및 토큰 폐기 기능
 func (s *AuthService) Logout(ctx context.Context, raw string) error {
-	if raw == "" {
+	if raw == "" || len(raw) > 256 {
 		return nil
 	}
-	return s.repository.RevokeToken(ctx, raw)
+	return s.repository.RevokeSession(ctx, raw)
 }
 
 // # Access Token 인증 기능

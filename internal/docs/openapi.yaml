@@ -548,7 +548,7 @@ paths:
       summary: 현재 세션 로그아웃
       security: [{ RefreshCookie: [] }]
       responses:
-        '204': { description: Refresh Token 폐기 및 쿠키 삭제 }
+        '204': { description: 현재 로그인에 속한 Refresh Token 폐기 및 쿠키 삭제 }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:

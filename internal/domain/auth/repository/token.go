@@ -43,10 +43,30 @@ func lockSessionUser(ctx context.Context, tx pgx.Tx, userID string) (role string
 	return role, version, err
 }
 
-// # Refresh Token 폐기 기능
-func (r *PostgresAuthRepository) RevokeToken(ctx context.Context, raw string) error {
-	_, err := r.Pool.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE token_hash=$1`, security.TokenHash(raw))
-	return err
+// # 로그인 세션 폐기 기능
+func (r *PostgresAuthRepository) RevokeSession(ctx context.Context, raw string) error {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var userID, familyID string
+	err = tx.QueryRow(ctx, `SELECT user_id,family_id FROM refresh_tokens WHERE token_hash=$1`, security.TokenHash(raw)).Scan(&userID, &familyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// 새 토큰 발급·회전과 같은 사용자 행을 먼저 잠그므로 순서가 바뀌어도 한 세션이 통째로 끝납니다.
+	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=clock_timestamp()
+		WHERE user_id=$1 AND family_id=$2 AND revoked_at IS NULL`, userID, familyID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // # 사용자의 전체 Refresh Token 폐기 기능

@@ -50,7 +50,10 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 // # 로그아웃 요청 처리 기능
 func (h *AuthHandler) Logout(c *gin.Context) {
 	if raw, err := c.Cookie(refreshCookie); err == nil && raw != "" {
-		_ = h.service.Logout(c.Request.Context(), raw)
+		if err := h.service.Logout(c.Request.Context(), raw); err != nil {
+			respondError(c, statusFor(err), err)
+			return
+		}
 	}
 	h.clearRefreshCookie(c)
 	c.Status(http.StatusNoContent)
