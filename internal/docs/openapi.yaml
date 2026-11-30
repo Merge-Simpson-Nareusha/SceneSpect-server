@@ -511,6 +511,215 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "서버 오류가 발생했습니다"}
+  /api/v1/auth/oauth/{provider}/start:
+    parameters:
+      - $ref: '#/components/parameters/OAuthProvider'
+    get:
+      tags: [Auth]
+      summary: OAuth 로그인 시작
+      description: 브라우저에서 직접 이동하는 경로입니다. 서버가 브라우저 확인용 HttpOnly 쿠키를 설정하고 공급자 로그인 화면으로 이동시킵니다.
+      security: []
+      responses:
+        '302':
+          description: OAuth 공급자 로그인 페이지로 이동
+          headers:
+            Location:
+              schema: { type: string, format: uri }
+            Set-Cookie:
+              schema: { type: string }
+        '404':
+          description: 지원하지 않거나 설정되지 않은 공급자
+        '429':
+          description: OAuth 시작 요청 한도 초과
+  /api/v1/auth/oauth/{provider}/callback:
+    parameters:
+      - $ref: '#/components/parameters/OAuthProvider'
+    get:
+      tags: [Auth]
+      summary: OAuth 공급자 콜백 처리
+      description: 공급자가 호출하는 경로입니다. 로그인이나 연결이 완료되면 웹의 /oauth/callback으로, 추가 가입이 필요하면 /oauth/complete로, 인증 거부나 유효하지 않은 응답은 /oauth/error로 이동합니다.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          description: 공급자가 승인 시 발급한 인가 코드
+          schema: { type: string }
+        - name: state
+          in: query
+          description: 로그인 시작 시 발급한 상태 값
+          schema: { type: string }
+        - name: error
+          in: query
+          description: 인증이 거부되었을 때 공급자가 반환하는 오류
+          schema: { type: string }
+      responses:
+        '303':
+          $ref: '#/components/responses/OAuthCallbackRedirect'
+  /api/v1/auth/oauth/apple/callback:
+    post:
+      tags: [Auth]
+      summary: Apple OAuth 폼 콜백 처리
+      description: Apple에서 form_post로 호출하는 경로입니다. 로그인 흐름을 시작한 브라우저의 쿠키가 필요합니다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                code: { type: string }
+                state: { type: string }
+                error: { type: string }
+      responses:
+        '303':
+          $ref: '#/components/responses/OAuthCallbackRedirect'
+        '400':
+          description: 폼 요청을 읽을 수 없음
+  /api/v1/auth/oauth/{provider}/link/start:
+    parameters:
+      - $ref: '#/components/parameters/OAuthProvider'
+    post:
+      tags: [Auth]
+      summary: 로그인된 계정에 OAuth 공급자 연결 시작
+      description: 응답으로 받은 authorizationUrl을 같은 브라우저에서 엽니다. 콜백이 완료될 때까지 연결을 시작한 로그인 세션이 활성 상태여야 합니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: 공급자 인증 URL과 브라우저 확인용 쿠키 발급
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorizationUrl]
+                properties:
+                  authorizationUrl: { type: string, format: uri }
+        '401':
+          description: 유효한 로그인 세션이 필요함
+        '404':
+          description: 지원하지 않거나 설정되지 않은 공급자
+        '429':
+          description: OAuth 시작 요청 한도 초과
+  /api/v1/auth/oauth/complete/email/send:
+    post:
+      tags: [Auth]
+      summary: OAuth 신규 가입 이메일 인증 코드 발송
+      description: 콜백에서 이메일 인증이 필요하다고 안내된 경우 호출합니다. 가입을 시작한 브라우저의 HttpOnly 쿠키와 oauthSessionId가 필요합니다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oauthSessionId, email]
+              properties:
+                oauthSessionId: { type: string }
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: 인증 코드 발송
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresIn, resendAfter]
+                properties:
+                  expiresIn: { type: integer, description: 인증 코드 유효 시간(초) }
+                  resendAfter: { type: integer, description: 재발송까지 남은 시간(초) }
+        '400':
+          description: 요청 형식 또는 이메일이 유효하지 않음
+        '401':
+          description: 가입 세션이나 브라우저 쿠키가 유효하지 않음
+        '409':
+          description: 이메일 인증이 필요하지 않거나 이메일이 이미 등록됨
+        '429':
+          description: 이메일 발송 요청 한도 초과
+  /api/v1/auth/oauth/complete/email/verify:
+    post:
+      tags: [Auth]
+      summary: OAuth 신규 가입 이메일 인증 코드 확인
+      description: 가입을 시작한 브라우저의 HttpOnly 쿠키가 필요합니다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oauthSessionId, code]
+              properties:
+                oauthSessionId: { type: string }
+                code: { type: string }
+      responses:
+        '200':
+          description: 이메일 인증 완료
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [verified]
+                properties:
+                  verified: { type: boolean, example: true }
+        '400':
+          description: 잘못된 요청 또는 유효하지 않은 인증 코드
+        '401':
+          description: 가입 세션이나 브라우저 쿠키가 유효하지 않음
+        '410':
+          description: 이메일 인증을 아직 시작하지 않았거나 인증 세션이 만료됨
+  /api/v1/auth/oauth/complete:
+    post:
+      tags: [Auth]
+      summary: OAuth 신규 가입 완료
+      description: 가입을 시작한 브라우저의 HttpOnly 쿠키가 필요합니다. 이메일 인증이 요구된 경우 먼저 인증을 완료해야 합니다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oauthSessionId, nickname, consents]
+              properties:
+                oauthSessionId: { type: string }
+                nickname: { type: string }
+                consents:
+                  type: array
+                  items:
+                    type: object
+                    required: [termId, accepted]
+                    properties:
+                      termId: { type: string, format: uuid }
+                      accepted: { type: boolean }
+      responses:
+        '201':
+          description: 계정 생성 및 Refresh Token 쿠키 설정
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, tokenType, expiresIn, user]
+                properties:
+                  accessToken: { type: string }
+                  tokenType: { type: string, example: Bearer }
+                  expiresIn: { type: integer }
+                  user: { type: object }
+        '400':
+          description: 입력값, 이메일 인증 상태 또는 약관 동의를 확인해야 함
+        '401':
+          description: 가입 세션이나 브라우저 쿠키가 유효하지 않음
+        '409':
+          description: 이메일 또는 닉네임 등 가입 정보가 이미 사용 중임
+        '410':
+          description: 필요한 이메일 인증을 아직 시작하지 않음
+        '422':
+          description: 필수 약관에 동의하지 않았거나 최신 약관 동의가 필요함
   /api/v1/auth/token/refresh:
     post:
       tags: [Auth]
@@ -3416,6 +3625,15 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "서버 오류가 발생했습니다"}
 components:
+  responses:
+    OAuthCallbackRedirect:
+      description: 로그인, 계정 연결, 추가 가입 또는 오류에 해당하는 웹 경로로 이동
+      headers:
+        Location:
+          schema: { type: string, format: uri }
+        Set-Cookie:
+          description: 로그인 세션 또는 가입 흐름의 상태에 따라 설정되는 HttpOnly 쿠키
+          schema: { type: string }
   securitySchemes:
     BearerAuth:
       type: http
@@ -3427,6 +3645,14 @@ components:
       in: cookie
       name: scenespect_refresh
   parameters:
+    OAuthProvider:
+      name: provider
+      in: path
+      required: true
+      description: 서버에 설정된 OAuth 공급자
+      schema:
+        type: string
+        enum: [google, kakao, x, apple]
     TeamId:
       name: teamId
       in: path
