@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -28,24 +29,24 @@ import (
 )
 
 type OAuthRepository interface {
-	UserByID(context.Context, string) (model.User, error)
 	UserByOAuth(context.Context, string, string) (model.User, error)
-	LinkOAuthAccount(context.Context, string, string, string) error
+	LinkOAuthAccount(context.Context, model.OAuthLinkAuthorization, string, string) error
 	CreateOAuthUserWithTerms(context.Context, string, string, string, string, string, []model.Consent) (model.User, error)
-	InsertRefresh(context.Context, string, string, string, time.Time) error
+	InsertRefresh(context.Context, string, string, string, time.Time, int64) error
 }
 
 type OAuthCache interface {
-	SaveOAuthState(context.Context, string, redisdb.OAuthState) error
-	ConsumeOAuthState(context.Context, string) (redisdb.OAuthState, error)
+	SaveOAuthState(context.Context, string, string, redisdb.OAuthState) error
+	ConsumeOAuthState(context.Context, string, string, string) (redisdb.OAuthState, error)
 	SaveOAuthSignup(context.Context, string, redisdb.OAuthSignup) error
+	UpdateOAuthSignup(context.Context, string, redisdb.OAuthSignup) error
 	OAuthSignup(context.Context, string) (redisdb.OAuthSignup, error)
 	DeleteOAuthSignup(context.Context, string) error
 }
 
 type SignupEmailFlow interface {
 	StartSignup(context.Context, string, string) (model.SignupStartResult, error)
-	SetSignupPassword(context.Context, string, string, string) error
+	SetSignupPassword(context.Context, string, string, string, string) error
 	SendSignupCode(context.Context, string, string) (model.VerificationResult, error)
 	VerifySignupCode(context.Context, string, string) error
 	Signup(context.Context, string, string) (redisdb.SignupData, error)
@@ -98,16 +99,22 @@ func NewOAuthService(repo OAuthRepository, cache OAuthCache, emailFlow SignupEma
 		apiBaseURL: cfg.APIBaseURL, webOrigin: cfg.WebOrigin, providers: providers, client: &http.Client{Timeout: 12 * time.Second}}
 }
 
-func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID string) (string, error) {
+func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OAuthLinkAuthorization, browserBinding, requestIP string) (string, error) {
 	config, ok := s.providers[strings.ToLower(provider)]
 	if !ok || config.clientID == "" {
 		return "", model.ErrNotFound
+	}
+	if browserBinding == "" {
+		return "", model.ErrInvalid
 	}
 	state, err := security.RandomToken()
 	if err != nil {
 		return "", err
 	}
-	value := redisdb.OAuthState{Provider: config.name, UserID: linkUserID}
+	value := redisdb.OAuthState{
+		Provider: config.name, BrowserBindingHash: security.TokenHash(browserBinding),
+		UserID: link.UserID, SessionID: link.SessionID, PasswordVersion: link.PasswordVersion,
+	}
 	if config.name == "X" || config.name == "GOOGLE" {
 		value.Verifier, err = security.RandomToken()
 		if err != nil {
@@ -120,7 +127,7 @@ func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID string) (
 			return "", err
 		}
 	}
-	if err = s.cache.SaveOAuthState(ctx, state, value); err != nil {
+	if err = s.cache.SaveOAuthState(ctx, state, requestIP, value); err != nil {
 		return "", err
 	}
 	callbackURL := s.apiBaseURL + "/api/v1/auth/oauth/" + strings.ToLower(provider) + "/callback"
@@ -147,8 +154,8 @@ func (s *OAuthService) Begin(ctx context.Context, provider, linkUserID string) (
 	return authorizeURL.String(), nil
 }
 
-func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState string) (model.OAuthCallbackResult, error) {
-	if code == "" || rawState == "" || len(code) > 4096 || len(rawState) > 256 {
+func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState, browserBinding string) (model.OAuthCallbackResult, error) {
+	if code == "" || rawState == "" || browserBinding == "" || len(code) > 4096 || len(rawState) > 256 {
 		return model.OAuthCallbackResult{}, model.ErrInvalid
 	}
 	provider = strings.ToLower(provider)
@@ -156,8 +163,8 @@ func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState st
 	if !ok || config.clientID == "" {
 		return model.OAuthCallbackResult{}, model.ErrNotFound
 	}
-	state, err := s.cache.ConsumeOAuthState(ctx, rawState)
-	if err != nil || state.Provider != config.name {
+	state, err := s.cache.ConsumeOAuthState(ctx, rawState, config.name, security.TokenHash(browserBinding))
+	if err != nil {
 		return model.OAuthCallbackResult{}, model.ErrUnauthorized
 	}
 	identity, err := s.exchange(ctx, provider, config, code, state, s.apiBaseURL+"/api/v1/auth/oauth/"+provider+"/callback")
@@ -165,18 +172,11 @@ func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState st
 		return model.OAuthCallbackResult{}, err
 	}
 	if state.UserID != "" {
-		if err = s.repository.LinkOAuthAccount(ctx, state.UserID, config.name, identity.Subject); err != nil {
+		link := model.OAuthLinkAuthorization{UserID: state.UserID, SessionID: state.SessionID, PasswordVersion: state.PasswordVersion}
+		if err = s.repository.LinkOAuthAccount(ctx, link, config.name, identity.Subject); err != nil {
 			return model.OAuthCallbackResult{}, err
 		}
-		user, err := s.repository.UserByID(ctx, state.UserID)
-		if err != nil || isBlocked(user) {
-			return model.OAuthCallbackResult{}, model.ErrUnauthorized
-		}
-		tokens, err := s.issueTokens(ctx, user)
-		if err != nil {
-			return model.OAuthCallbackResult{}, err
-		}
-		return model.OAuthCallbackResult{Tokens: &tokens}, nil
+		return model.OAuthCallbackResult{Linked: true}, nil
 	}
 	user, err := s.repository.UserByOAuth(ctx, config.name, identity.Subject)
 	if err == nil {
@@ -201,15 +201,34 @@ func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState st
 		identity.AvatarURL = ""
 	}
 	pending := redisdb.OAuthSignup{Provider: config.name, Subject: identity.Subject, Email: identity.Email,
-		EmailVerified: identity.EmailVerified, Nickname: identity.Nickname, AvatarURL: identity.AvatarURL}
+		EmailVerified: identity.EmailVerified, Nickname: identity.Nickname, AvatarURL: identity.AvatarURL,
+		BrowserBindingHash: state.BrowserBindingHash}
 	if err = s.cache.SaveOAuthSignup(ctx, sessionID, pending); err != nil {
 		return model.OAuthCallbackResult{}, err
 	}
 	return model.OAuthCallbackResult{SignupSessionID: sessionID, EmailRequired: !pending.EmailVerified}, nil
 }
 
-func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionID, email, requestIP string) (model.VerificationResult, error) {
-	pending, err := s.cache.OAuthSignup(ctx, oauthSessionID)
+func (s *OAuthService) pendingSignup(ctx context.Context, id string, cookies model.OAuthBrowserBindings) (redisdb.OAuthSignup, error) {
+	if cookies.Default == "" && cookies.Apple == "" {
+		return redisdb.OAuthSignup{}, model.ErrUnauthorized
+	}
+	pending, err := s.cache.OAuthSignup(ctx, id)
+	if err != nil {
+		return redisdb.OAuthSignup{}, err
+	}
+	binding := cookies.Default
+	if pending.Provider == "APPLE" {
+		binding = cookies.Apple
+	}
+	if binding == "" || subtle.ConstantTimeCompare([]byte(security.TokenHash(binding)), []byte(pending.BrowserBindingHash)) != 1 {
+		return redisdb.OAuthSignup{}, model.ErrUnauthorized
+	}
+	return pending, nil
+}
+
+func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionID, email, requestIP string, cookies model.OAuthBrowserBindings) (model.VerificationResult, error) {
+	pending, err := s.pendingSignup(ctx, oauthSessionID, cookies)
 	if err != nil {
 		return model.VerificationResult{}, err
 	}
@@ -229,7 +248,7 @@ func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionI
 		if passwordErr != nil {
 			return model.VerificationResult{}, passwordErr
 		}
-		if passwordErr = s.emailFlow.SetSignupPassword(ctx, signup.SignupSessionID, temporaryPassword, temporaryPassword); passwordErr != nil {
+		if passwordErr = s.emailFlow.SetSignupPassword(ctx, signup.SignupSessionID, temporaryPassword, temporaryPassword, requestIP); passwordErr != nil {
 			return model.VerificationResult{}, passwordErr
 		}
 		pending.SignupSessionID = signup.SignupSessionID
@@ -238,14 +257,14 @@ func (s *OAuthService) StartEmailVerification(ctx context.Context, oauthSessionI
 		return model.VerificationResult{}, model.ErrConflict
 	}
 	pending.Email = normalized
-	if err = s.cache.SaveOAuthSignup(ctx, oauthSessionID, pending); err != nil {
+	if err = s.cache.UpdateOAuthSignup(ctx, oauthSessionID, pending); err != nil {
 		return model.VerificationResult{}, err
 	}
 	return s.emailFlow.SendSignupCode(ctx, pending.SignupSessionID, requestIP)
 }
 
-func (s *OAuthService) VerifyEmail(ctx context.Context, oauthSessionID, code string) error {
-	pending, err := s.cache.OAuthSignup(ctx, oauthSessionID)
+func (s *OAuthService) VerifyEmail(ctx context.Context, oauthSessionID, code string, cookies model.OAuthBrowserBindings) error {
+	pending, err := s.pendingSignup(ctx, oauthSessionID, cookies)
 	if err != nil {
 		return err
 	}
@@ -255,8 +274,8 @@ func (s *OAuthService) VerifyEmail(ctx context.Context, oauthSessionID, code str
 	return s.emailFlow.VerifySignupCode(ctx, pending.SignupSessionID, code)
 }
 
-func (s *OAuthService) CompleteSignup(ctx context.Context, oauthSessionID, nickname string, consents []model.Consent) (model.Tokens, error) {
-	pending, err := s.cache.OAuthSignup(ctx, oauthSessionID)
+func (s *OAuthService) CompleteSignup(ctx context.Context, oauthSessionID, nickname string, consents []model.Consent, cookies model.OAuthBrowserBindings) (model.Tokens, error) {
+	pending, err := s.pendingSignup(ctx, oauthSessionID, cookies)
 	if err != nil {
 		return model.Tokens{}, err
 	}
@@ -302,12 +321,12 @@ func (s *OAuthService) issueTokens(ctx context.Context, current model.User) (mod
 	if err != nil {
 		return model.Tokens{}, err
 	}
-	access, err := s.tokens.Issue(current.ID, familyID, current.Role)
+	access, err := s.tokens.Issue(current.ID, familyID, current.Role, current.PasswordVersion)
 	if err != nil {
 		return model.Tokens{}, err
 	}
 	expires := time.Now().Add(s.refreshTTL)
-	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires); err != nil {
+	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires, current.PasswordVersion); err != nil {
 		return model.Tokens{}, err
 	}
 	return model.Tokens{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(s.tokens.TTL.Seconds()), RefreshToken: raw, RefreshExpiresAt: expires, User: current}, nil

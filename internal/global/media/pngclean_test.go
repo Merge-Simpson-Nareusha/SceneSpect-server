@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"hash/crc32"
 	"image"
@@ -130,14 +131,14 @@ func TestPNGChunksRejectMalformed(t *testing.T) {
 
 func TestSavePNGStoresCleanedFileWithoutReencoding(t *testing.T) {
 	directory := t.TempDir()
-	store, err := NewStore(directory, 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(directory, 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, 8, 8))
 	img.Set(1, 1, color.NRGBA{R: 200, A: 128})
 	original := testPNG(t, img)
-	url, err := store.Save(withPNGMetadata(original))
+	url, err := store.Save(context.Background(), "test-user", withPNGMetadata(original))
 	if err != nil || !strings.HasSuffix(url, ".png") {
 		t.Fatalf("url=%q err=%v", url, err)
 	}

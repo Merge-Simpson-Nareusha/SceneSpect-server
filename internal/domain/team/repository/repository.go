@@ -42,7 +42,7 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, nickname, joinC
 	if err != nil {
 		return model.Team{}, normalizeError(err)
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,user_id,nickname,role,can_create_projects) VALUES($1,$2,$3,'LEADER',true)`, team.ID, userID, nickname); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,user_id,nickname,role) VALUES($1,$2,$3,'LEADER')`, team.ID, userID, nickname); err != nil {
 		return model.Team{}, normalizeError(err)
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -206,7 +206,8 @@ func (r *PostgresRepository) ReviewRequest(ctx context.Context, actorID, teamID,
 
 func (r *PostgresRepository) Members(ctx context.Context, actorID, teamID string) ([]model.Member, error) {
 	// 팀원 목록에는 요청자 자신도 포함되므로, 별도 권한 조회 없이 결과에 요청자가 있는지로 팀원 여부를 확인합니다.
-	rows, err := r.Pool.Query(ctx, `SELECT tm.user_id,tm.nickname,COALESCE(u.avatar_url,''),tm.role,tm.warning_count,tm.can_create_projects,tm.joined_at
+	rows, err := r.Pool.Query(ctx, `SELECT tm.user_id,tm.nickname,COALESCE(u.avatar_url,''),tm.role,tm.warning_count,
+		(tm.role IN ('LEADER','DEPUTY') OR tm.project_creation_granted),tm.joined_at
 		FROM team_members tm JOIN users u ON u.id=tm.user_id WHERE tm.team_id=$1
 		ORDER BY CASE tm.role WHEN 'LEADER' THEN 0 WHEN 'DEPUTY' THEN 1 ELSE 2 END,tm.joined_at,tm.user_id`, teamID)
 	if err != nil {
@@ -248,12 +249,12 @@ func (r *PostgresRepository) SetRole(ctx context.Context, actorID, teamID, targe
 	if actorRole != model.LeaderRole || targetID == actorID {
 		return model.ErrForbidden
 	}
-	var targetExists bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND user_id=$2)`, teamID, targetID).Scan(&targetExists); err != nil {
-		return err
+	var targetRole model.Role
+	if err = tx.QueryRow(ctx, `SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE`, teamID, targetID).Scan(&targetRole); err != nil {
+		return normalizeError(err)
 	}
-	if !targetExists {
-		return model.ErrNotFound
+	if targetRole == role {
+		return tx.Commit(ctx)
 	}
 	if role == model.LeaderRole {
 		if _, err = tx.Exec(ctx, `UPDATE team_members SET role='MEMBER' WHERE team_id=$1 AND role='LEADER'`, teamID); err != nil {
@@ -264,29 +265,34 @@ func (r *PostgresRepository) SetRole(ctx context.Context, actorID, teamID, targe
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_members SET role=$1,can_create_projects=CASE WHEN $1 IN ('LEADER','DEPUTY') THEN true ELSE can_create_projects END WHERE team_id=$2 AND user_id=$3`, role, teamID, targetID); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE team_members SET role=$1 WHERE team_id=$2 AND user_id=$3`, role, teamID, targetID); err != nil {
 		return normalizeError(err)
 	}
 	return tx.Commit(ctx)
 }
 
 func (r *PostgresRepository) SetProjectCreation(ctx context.Context, actorID, teamID, targetID string, allowed bool) error {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
 	var actorRole model.Role
-	err := r.Pool.QueryRow(ctx, `SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2`, teamID, actorID).Scan(&actorRole)
+	err = tx.QueryRow(ctx, `SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2 FOR UPDATE`, teamID, actorID).Scan(&actorRole)
 	if err != nil {
 		return normalizeError(err)
 	}
 	if actorRole != model.LeaderRole {
 		return model.ErrForbidden
 	}
-	tag, err := r.Pool.Exec(ctx, `UPDATE team_members SET can_create_projects=$1 WHERE team_id=$2 AND user_id=$3 AND role='MEMBER'`, allowed, teamID, targetID)
+	tag, err := tx.Exec(ctx, `UPDATE team_members SET project_creation_granted=$1 WHERE team_id=$2 AND user_id=$3 AND role='MEMBER'`, allowed, teamID, targetID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return model.ErrNotFound
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (r *PostgresRepository) RemoveMember(ctx context.Context, actorID, teamID, targetID string) error {

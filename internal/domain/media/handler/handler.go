@@ -49,6 +49,11 @@ func (h *Handler) Register(router *gin.Engine, api *gin.RouterGroup, auth gin.Ha
 }
 
 func (h *Handler) Upload(c *gin.Context) {
+	user, ok := middleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
 	const multipartOverhead = 512 << 10
 	maxBody := h.store.MaxBytes() + multipartOverhead
 	if c.Request.ContentLength > maxBody {
@@ -83,9 +88,16 @@ func (h *Handler) Upload(c *gin.Context) {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	imageURL, err := h.store.Save(buffer.Bytes())
-	if err != nil {
+	imageURL, err := h.store.Save(c.Request.Context(), user.ID, buffer.Bytes())
+	switch {
+	case errors.Is(err, media.ErrImageQuotaExceeded), errors.Is(err, media.ErrVideoStorageFull):
+		response.RespondError(c, http.StatusInsufficientStorage, err)
+		return
+	case errors.Is(err, media.ErrInvalidImage):
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+		return
+	case err != nil:
+		response.RespondError(c, http.StatusInternalServerError, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"url": imageURL})
@@ -143,7 +155,7 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		return
 	}
 	// 파트 뒤에 다른 파트가 있거나 본문이 잘리면 WriteTo가 오류를 돌려주고, SaveVideo는 파일을 남기지 않습니다.
-	videoURL, size, err := h.store.SaveVideo(part)
+	videoURL, size, err := h.store.SaveVideo(c.Request.Context(), user.ID, c.Request.ContentLength, part)
 	if err != nil {
 		respondVideoUploadError(c, err)
 		return
@@ -279,6 +291,8 @@ func respondVideoUploadError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, media.ErrVideoTooLarge), errors.As(err, &maxBytesError):
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
+	case errors.Is(err, media.ErrVideoQuotaExceeded), errors.Is(err, media.ErrVideoStorageFull):
+		response.RespondError(c, http.StatusInsufficientStorage, err)
 	case errors.Is(err, media.ErrInvalidVideo), errors.Is(err, errMalformedMultipart),
 		errors.Is(err, errNoVideoFilePart), errors.Is(err, io.ErrUnexpectedEOF):
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)

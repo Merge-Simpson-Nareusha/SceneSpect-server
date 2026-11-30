@@ -90,6 +90,18 @@ type Tokens struct {
 
 type OAuthCallbackResult struct {
 	Tokens          *Tokens `json:"-"`
+	Linked          bool    `json:"-"`
 	SignupSessionID string  `json:"signupSessionId,omitempty"`
 	EmailRequired   bool    `json:"emailRequired"`
+}
+
+type OAuthLinkAuthorization struct {
+	UserID          string
+	SessionID       string
+	PasswordVersion int64
+}
+
+type OAuthBrowserBindings struct {
+	Default string
+	Apple   string
 }

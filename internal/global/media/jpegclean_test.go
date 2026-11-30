@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"image"
 	"image/jpeg"
@@ -121,12 +122,12 @@ func TestJPEGSegmentsRejectMalformed(t *testing.T) {
 
 func TestSaveJPEGStoresCleanedFileWithoutReencoding(t *testing.T) {
 	directory := t.TempDir()
-	store, err := NewStore(directory, 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"))
+	store, err := NewStore(directory, 1<<20, 1<<20, []byte("test-signing-secret-at-least-32-bytes"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	original := testJPEG(t)
-	url, err := store.Save(withMetadata(original))
+	url, err := store.Save(context.Background(), "test-user", withMetadata(original))
 	if err != nil {
 		t.Fatal(err)
 	}

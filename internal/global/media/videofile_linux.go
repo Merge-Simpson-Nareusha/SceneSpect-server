@@ -46,10 +46,11 @@ func reserveVideoSpace(file *os.File, size int64) error {
 }
 
 // diskSpace는 directory가 있는 파일 시스템에서 일반 사용자가 쓸 수 있는 바이트와 전체 바이트를 돌려줍니다.
-func diskSpace(directory string) (available, total uint64, err error) {
+func diskSpace(directory string) (diskCapacity, error) {
 	var stat unix.Statfs_t
 	if err := unix.Statfs(directory, &stat); err != nil {
-		return 0, 0, err
+		return diskCapacity{}, err
 	}
-	return stat.Bavail * uint64(stat.Bsize), stat.Blocks * uint64(stat.Bsize), nil
+	block := uint64(stat.Bsize)
+	return diskCapacity{stat.Bavail * block, stat.Blocks * block, stat.Ffree, stat.Files, block}, nil
 }

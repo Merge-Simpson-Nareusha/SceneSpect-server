@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -9,8 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // # 영상 분할 업로드(조각 전송·제자리 재조립) 기능
@@ -70,9 +69,6 @@ const (
 	maxMinFreeVideoDiskBytes = 10 << 30
 )
 
-// videoDiskSpace는 테스트에서 디스크 여유를 바꿔 볼 수 있게 diskSpace를 담아 둡니다.
-var videoDiskSpace = diskSpace
-
 // VideoUploads는 진행 중인 분할 업로드를 관리합니다.
 type VideoUploads struct {
 	store     *Store
@@ -82,6 +78,7 @@ type VideoUploads struct {
 	mutex   sync.Mutex
 	uploads map[string]*videoUpload
 	owners  map[string]int
+	active  int
 	sweeper *time.Timer
 }
 
@@ -109,6 +106,7 @@ type videoUpload struct {
 	path                string
 	file                *os.File
 	direct              bool
+	deadline            time.Time
 	lastActive          atomic.Int64 // UnixNano
 
 	// lock은 쓰기(RLock, 여러 조각이 동시에)와 완료·취소(Lock)를 나눕니다. 완료·취소는 진행 중인 디스크
@@ -151,7 +149,7 @@ func NewVideoUploads(store *Store, chunkSize int64) (*VideoUploads, error) {
 func (u *VideoUploads) ChunkSize() int64 { return u.chunkSize }
 
 // Start는 size바이트 영상의 업로드를 시작합니다.
-func (u *VideoUploads) Start(owner, fileName string, size int64) (VideoUploadStatus, error) {
+func (u *VideoUploads) Start(ctx context.Context, owner, fileName string, size int64) (VideoUploadStatus, error) {
 	fileName = filepath.Base(fileName)
 	switch {
 	case size > u.store.maxVideoBytes:
@@ -160,12 +158,13 @@ func (u *VideoUploads) Start(owner, fileName string, size int64) (VideoUploadSta
 		return VideoUploadStatus{}, ErrInvalidVideo
 	}
 	u.mutex.Lock()
-	if u.owners[owner] >= maxVideoUploadsPerOwner || len(u.uploads) >= maxVideoUploadsTotal {
+	if u.owners[owner] >= maxVideoUploadsPerOwner || u.active >= maxVideoUploadsTotal {
 		u.mutex.Unlock()
 		return VideoUploadStatus{}, ErrTooManyVideoUploads
 	}
 	// 파일을 여는 동안 다른 업로드 시작을 막지 않도록 자리만 먼저 잡습니다.
 	u.owners[owner]++
+	u.active++
 	u.mutex.Unlock()
 
 	release := func() {
@@ -173,27 +172,35 @@ func (u *VideoUploads) Start(owner, fileName string, size int64) (VideoUploadSta
 		u.releaseOwnerLocked(owner)
 		u.mutex.Unlock()
 	}
-	if !u.hasRoomFor(size) {
+	if u.store.videoStorage == nil && !u.hasRoomFor(size) {
 		release()
 		return VideoUploadStatus{}, ErrVideoStorageFull
 	}
-	id := uuid.NewString()
-	path := filepath.Join(u.store.directory, videoUploadFilePrefix+id+".tmp")
+	var deadline time.Time
+	if u.store.videoStorage != nil {
+		deadline = time.Now().Add(videoStorageTTL)
+	}
+	id, path, err := u.store.beginVideo(ctx, owner, size, videoUploadFilePrefix)
+	if err != nil {
+		release()
+		return VideoUploadStatus{}, err
+	}
 	file, direct, err := openVideoFile(path)
 	if err != nil {
+		u.store.cancelVideo(id, path)
 		release()
 		return VideoUploadStatus{}, err
 	}
 	if err := reserveVideoSpace(file, size); err != nil {
 		_ = file.Close()
-		_ = os.Remove(path)
+		u.store.cancelVideo(id, path)
 		release()
 		return VideoUploadStatus{}, err
 	}
 	upload := &videoUpload{
 		id: id, owner: owner, fileName: fileName,
 		size: size, chunkSize: u.chunkSize,
-		path: path, file: file, direct: direct,
+		path: path, file: file, direct: direct, deadline: deadline,
 		chunks: make([]videoChunk, (size+u.chunkSize-1)/u.chunkSize),
 	}
 	upload.touch()
@@ -209,12 +216,12 @@ func (u *VideoUploads) Start(owner, fileName string, size int64) (VideoUploadSta
 // hasRoomFor는 size바이트를 잡은 뒤에도 디스크 여유가 하한 이상 남는지 확인합니다. 여유를 알 수 없는
 // 환경에서는 확인하지 않습니다(자리 잡기가 실패하면 그때 거절합니다).
 func (u *VideoUploads) hasRoomFor(size int64) bool {
-	available, total, err := videoDiskSpace(u.store.directory)
+	space, err := readDiskCapacity(u.store.directory)
 	if err != nil {
 		return true
 	}
-	floor := min(total/minFreeVideoDiskDivisor, maxMinFreeVideoDiskBytes)
-	return available >= uint64(size)+floor
+	floor := min(space.totalBytes/minFreeVideoDiskDivisor, maxMinFreeVideoDiskBytes)
+	return space.availableBytes >= uint64(size)+floor
 }
 
 // Status는 받지 못한 조각 목록을 돌려줍니다. 끊긴 업로드를 이어 보낼 때 씁니다.
@@ -236,10 +243,14 @@ func (u *VideoUploads) status(upload *videoUpload) VideoUploadStatus {
 		}
 		chunk.mutex.Unlock()
 	}
+	expiresAt := time.Unix(0, upload.lastActive.Load()).Add(u.idleTTL)
+	if !upload.deadline.IsZero() && upload.deadline.Before(expiresAt) {
+		expiresAt = upload.deadline
+	}
 	return VideoUploadStatus{
 		ID: upload.id, FileName: upload.fileName, Size: upload.size,
 		ChunkSize: upload.chunkSize, ChunkCount: len(upload.chunks), MissingChunks: missing,
-		ExpiresAt: time.Unix(0, upload.lastActive.Load()).Add(u.idleTTL),
+		ExpiresAt: expiresAt,
 	}
 }
 
@@ -279,7 +290,7 @@ func (u *VideoUploads) WriteChunk(owner, id string, index int, body io.Reader, l
 
 // Complete는 모든 조각을 받았는지 확인하고 영상 파일로 확정합니다. 받지 못한 조각이 있으면
 // ErrVideoUploadIncomplete를 돌려주고 업로드는 그대로 남으므로, 빠진 조각을 보낸 뒤 다시 부르면 됩니다.
-func (u *VideoUploads) Complete(owner, id string) (SavedVideo, error) {
+func (u *VideoUploads) Complete(ctx context.Context, owner, id string) (SavedVideo, error) {
 	upload, err := u.lookup(owner, id)
 	if err != nil {
 		return SavedVideo{}, err
@@ -306,7 +317,12 @@ func (u *VideoUploads) Complete(owner, id string) (SavedVideo, error) {
 	upload.lock.Unlock()
 	u.forget(upload)
 
-	defer os.Remove(upload.path) // 이름을 바꾸고 나면 지울 파일이 없어 아무 일도 하지 않습니다.
+	published := false
+	defer func() {
+		if !published {
+			u.store.cancelVideo(id, upload.path)
+		}
+	}()
 	var finishErr error
 	if upload.direct {
 		// 마지막 조각은 4KB로 0을 채워 썼으므로 실제 길이로 자릅니다.
@@ -321,11 +337,11 @@ func (u *VideoUploads) Complete(owner, id string) (SavedVideo, error) {
 	if string(header[4:8]) != "ftyp" {
 		return SavedVideo{}, ErrInvalidVideo
 	}
-	filename := uuid.NewString() + ".mp4"
-	if err := os.Rename(upload.path, filepath.Join(u.store.directory, filename)); err != nil {
+	published, err = u.store.finishVideo(ctx, id, upload.path, upload.size)
+	if err != nil {
 		return SavedVideo{}, err
 	}
-	return SavedVideo{URL: "/media/" + filename, FileName: upload.fileName, Size: upload.size}, nil
+	return SavedVideo{URL: videoURL(id), FileName: upload.fileName, Size: upload.size}, nil
 }
 
 // Abort는 업로드를 취소하고 임시 파일을 지웁니다.
@@ -338,6 +354,7 @@ func (u *VideoUploads) Abort(owner, id string) error {
 		return ErrVideoUploadNotFound
 	}
 	u.forget(upload)
+	u.store.cancelVideo(id, upload.path)
 	return nil
 }
 
@@ -346,7 +363,7 @@ func (u *VideoUploads) lookup(owner, id string) (*videoUpload, error) {
 	upload := u.uploads[id]
 	u.mutex.Unlock()
 	// 다른 사용자의 업로드는 존재 여부도 드러내지 않습니다.
-	if upload == nil || upload.owner != owner {
+	if upload == nil || upload.owner != owner || !upload.deadline.IsZero() && !time.Now().Before(upload.deadline) {
 		return nil, ErrVideoUploadNotFound
 	}
 	return upload, nil
@@ -362,6 +379,7 @@ func (u *VideoUploads) forget(upload *videoUpload) {
 }
 
 func (u *VideoUploads) releaseOwnerLocked(owner string) {
+	u.active--
 	if u.owners[owner] <= 1 {
 		delete(u.owners, owner)
 		return
@@ -388,7 +406,7 @@ func (u *VideoUploads) removeIdle(now time.Time) {
 	var idle []*videoUpload
 	u.mutex.Lock()
 	for _, upload := range u.uploads {
-		if upload.lastActive.Load() < deadline {
+		if upload.lastActive.Load() < deadline || !upload.deadline.IsZero() && !now.Before(upload.deadline) {
 			idle = append(idle, upload)
 		}
 	}
@@ -396,6 +414,7 @@ func (u *VideoUploads) removeIdle(now time.Time) {
 	for _, upload := range idle {
 		if upload.discard() {
 			u.forget(upload)
+			u.store.cancelVideo(upload.id, upload.path)
 		}
 	}
 }
@@ -496,7 +515,7 @@ func (v *videoUpload) markReceived(index int, generation uint64) error {
 	return nil
 }
 
-// discard는 진행 중인 디스크 쓰기가 끝나기를 기다렸다가 파일을 닫고 지웁니다. 이미 끝난 업로드면 false입니다.
+// discard는 진행 중인 디스크 쓰기가 끝나기를 기다렸다가 파일을 닫습니다. 이미 끝난 업로드면 false입니다.
 func (v *videoUpload) discard() bool {
 	v.lock.Lock()
 	defer v.lock.Unlock()
@@ -505,6 +524,5 @@ func (v *videoUpload) discard() bool {
 	}
 	v.closed = true
 	_ = v.file.Close()
-	_ = os.Remove(v.path)
 	return true
 }

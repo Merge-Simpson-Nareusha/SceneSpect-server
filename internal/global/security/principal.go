@@ -18,4 +18,5 @@ type Principal struct {
 	CreatedAt       time.Time `json:"createdAt"`
 	PasswordHash    string    `json:"-"`
 	PasswordVersion int64     `json:"-"`
+	SessionID       string    `json:"-"`
 }

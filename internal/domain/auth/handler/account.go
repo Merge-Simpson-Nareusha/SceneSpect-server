@@ -114,7 +114,7 @@ func (h *AuthHandler) PasswordReset(c *gin.Context) {
 	if !response.BindJSON(c, &request) {
 		return
 	}
-	if err := h.service.ResetPassword(c.Request.Context(), request.Token, request.Password, request.PasswordConfirmation); err != nil {
+	if err := h.service.ResetPassword(c.Request.Context(), request.Token, request.Password, request.PasswordConfirmation, requestIP(c)); err != nil {
 		respondError(c, statusFor(err), err)
 		return
 	}

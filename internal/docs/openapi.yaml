@@ -276,6 +276,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "입력값을 확인해 주세요"}
+        '410':
+          description: 가입 세션이 만료되었거나 가입 단계가 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: 비밀번호 처리 요청 제한 초과
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:
@@ -538,7 +548,7 @@ paths:
       summary: 현재 세션 로그아웃
       security: [{ RefreshCookie: [] }]
       responses:
-        '204': { description: Refresh Token 폐기 및 쿠키 삭제 }
+        '204': { description: 현재 로그인에 속한 Refresh Token 폐기 및 쿠키 삭제 }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:
@@ -616,6 +626,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "입력값을 확인해 주세요"}
+        '401':
+          description: 유효하지 않거나 이미 사용된 재설정 토큰
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: 비밀번호 처리 요청 제한 초과
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:
@@ -3045,6 +3065,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { "error": "입력값을 확인해 주세요" }
+        '507':
+          description: 사용자별 누적 영상 용량 한도 초과 또는 서버 저장공간 부족
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:
@@ -3055,7 +3080,7 @@ paths:
     post:
       tags: [Media]
       summary: 분할 영상 업로드 시작
-      description: 업로드 상태는 서버 메모리에 유지됩니다. 서버 재시작 전까지 1시간 동안 조각이 오지 않으면 임시 파일을 삭제합니다. 업로드한 조각은 순서와 관계없이 전송할 수 있지만, 여러 영상을 함께 올릴 때는 영상 하나당 조각을 1개씩 순서대로 보내는 것을 권장합니다(동시에 보내도 전체 처리량은 늘지 않고 조각 지연과 서버 메모리만 늘어남). 시작할 때 영상 크기만큼 디스크 자리를 미리 잡으며, 디스크 여유가 부족하면 507로 거절합니다.
+      description: 업로드 상태는 서버 메모리에 유지됩니다. 1시간 동안 조각이 오지 않거나 업로드 시작 후 2시간이 지나면 세션이 만료됩니다. 업로드한 조각은 순서와 관계없이 전송할 수 있지만, 여러 영상을 함께 올릴 때는 영상 하나당 조각을 1개씩 순서대로 보내는 것을 권장합니다(동시에 보내도 전체 처리량은 늘지 않고 조각 지연과 서버 메모리만 늘어남). 시작할 때 영상 크기만큼 디스크 자리를 미리 잡으며, 사용자별 누적 용량 한도를 넘거나 디스크 여유가 부족하면 507로 거절합니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -3102,7 +3127,7 @@ paths:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "요청 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요" }
         '507':
-          description: 서버 디스크 여유 부족. 영상 크기만큼 자리를 잡으면 디스크 여유가 전체의 5%(최대 10 GiB) 밑으로 내려가거나 자리를 잡지 못한 경우입니다. 진행 중인 업로드가 끝나 공간이 생기면 다시 시작할 수 있습니다. 5xx 응답이므로 본문은 공통 서버 오류 문구입니다.
+          description: 사용자별 누적 영상 용량 한도 초과 또는 서버 저장공간 부족
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -3325,6 +3350,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "인증 정보가 올바르지 않거나 만료되었습니다"}
+        '507':
+          description: 사용자별 이미지 용량·파일 수 한도 초과 또는 공유 볼륨 여유 부족
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         default:
           description: 예상하지 못한 서버 오류. 응답 본문 형식은 공통 오류 형식입니다.
           content:

@@ -37,12 +37,12 @@ func (s *AuthService) issueTokens(ctx context.Context, current model.User) (mode
 	if err != nil {
 		return model.Tokens{}, err
 	}
-	access, err := s.tokens.Issue(current.ID, familyID, current.Role)
+	access, err := s.tokens.Issue(current.ID, familyID, current.Role, current.PasswordVersion)
 	if err != nil {
 		return model.Tokens{}, err
 	}
 	expires := time.Now().Add(s.refreshTTL)
-	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires); err != nil {
+	if err = s.repository.InsertRefresh(ctx, current.ID, familyID, raw, expires, current.PasswordVersion); err != nil {
 		return model.Tokens{}, err
 	}
 	return model.Tokens{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(s.tokens.TTL.Seconds()), RefreshToken: raw, RefreshExpiresAt: expires, User: current}, nil
@@ -58,10 +58,10 @@ func (s *AuthService) Refresh(ctx context.Context, raw string) (model.Tokens, er
 
 // # 로그아웃 및 토큰 폐기 기능
 func (s *AuthService) Logout(ctx context.Context, raw string) error {
-	if raw == "" {
+	if raw == "" || len(raw) > 256 {
 		return nil
 	}
-	return s.repository.RevokeToken(ctx, raw)
+	return s.repository.RevokeSession(ctx, raw)
 }
 
 // # Access Token 인증 기능
@@ -71,8 +71,9 @@ func (s *AuthService) Authenticate(ctx context.Context, accessToken string) (mod
 		return model.User{}, err
 	}
 	current, err := s.repository.UserByID(ctx, claims.Subject)
-	if err != nil || isBlocked(current) {
+	if err != nil || isBlocked(current) || current.PasswordVersion != *claims.PasswordVersion {
 		return model.User{}, model.ErrUnauthorized
 	}
+	current.SessionID = claims.SessionID
 	return current, nil
 }

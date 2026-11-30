@@ -14,17 +14,59 @@ import (
 )
 
 // # Refresh Token 저장 기능
-func (r *PostgresAuthRepository) InsertRefresh(ctx context.Context, userID, familyID, raw string, expires time.Time) error {
-	// raw는 절대 저장하지 않고 SHA-256 해시만 저장합니다. DB가 읽혀도 쿠키 원문을
-	// 바로 사용할 수 없도록 하는 핵심 경계입니다.
-	_, err := r.Pool.Exec(ctx, `INSERT INTO refresh_tokens(id,user_id,family_id,token_hash,expires_at) VALUES($1,$2,$3,$4,$5)`, uuid.NewString(), userID, familyID, security.TokenHash(raw), expires)
-	return err
+func (r *PostgresAuthRepository) InsertRefresh(ctx context.Context, userID, familyID, raw string, expires time.Time, expectedVersion int64) error {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	_, version, err := lockSessionUser(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	if version != expectedVersion {
+		return model.ErrUnauthorized
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO refresh_tokens(id,user_id,family_id,token_hash,expires_at) VALUES($1,$2,$3,$4,$5)`, uuid.NewString(), userID, familyID, security.TokenHash(raw), expires); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
-// # Refresh Token 폐기 기능
-func (r *PostgresAuthRepository) RevokeToken(ctx context.Context, raw string) error {
-	_, err := r.Pool.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE token_hash=$1`, security.TokenHash(raw))
-	return err
+// 세션 발급과 갱신은 비밀번호 변경과 같은 순서로 사용자 행을 먼저 잠급니다.
+func lockSessionUser(ctx context.Context, tx pgx.Tx, userID string) (role string, version int64, err error) {
+	var status string
+	err = tx.QueryRow(ctx, `SELECT role,status,password_version FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&role, &status, &version)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && status != "ACTIVE" {
+		return "", 0, model.ErrUnauthorized
+	}
+	return role, version, err
+}
+
+// # 로그인 세션 폐기 기능
+func (r *PostgresAuthRepository) RevokeSession(ctx context.Context, raw string) error {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var userID, familyID string
+	err = tx.QueryRow(ctx, `SELECT user_id,family_id FROM refresh_tokens WHERE token_hash=$1`, security.TokenHash(raw)).Scan(&userID, &familyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// 새 토큰 발급·회전과 같은 사용자 행을 먼저 잠그므로 순서가 바뀌어도 한 세션이 통째로 끝납니다.
+	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=clock_timestamp()
+		WHERE user_id=$1 AND family_id=$2 AND revoked_at IS NULL`, userID, familyID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // # 사용자의 전체 Refresh Token 폐기 기능
@@ -43,10 +85,22 @@ func (r *PostgresAuthRepository) RotateRefresh(ctx context.Context, raw string, 
 	defer tx.Rollback(ctx)
 
 	tokenHash := security.TokenHash(raw)
-	var id, userID, familyID, storedHash, role string
+	var userID string
+	err = tx.QueryRow(ctx, `SELECT user_id FROM refresh_tokens WHERE token_hash=$1`, tokenHash).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.Tokens{}, model.ErrUnauthorized
+	}
+	if err != nil {
+		return model.Tokens{}, err
+	}
+	role, passwordVersion, err := lockSessionUser(ctx, tx, userID)
+	if err != nil {
+		return model.Tokens{}, err
+	}
+	var id, familyID, storedHash string
 	var expires, revoked *time.Time
-	err = tx.QueryRow(ctx, `SELECT r.id,r.user_id,r.family_id,r.token_hash,r.expires_at,r.revoked_at,u.role FROM refresh_tokens r JOIN users u ON u.id=r.user_id WHERE r.token_hash=$1 FOR UPDATE`, tokenHash).
-		Scan(&id, &userID, &familyID, &storedHash, &expires, &revoked, &role)
+	err = tx.QueryRow(ctx, `SELECT id,family_id,token_hash,expires_at,revoked_at FROM refresh_tokens WHERE token_hash=$1 AND user_id=$2 FOR UPDATE`, tokenHash, userID).
+		Scan(&id, &familyID, &storedHash, &expires, &revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Tokens{}, model.ErrUnauthorized
 	}
@@ -74,7 +128,7 @@ func (r *PostgresAuthRepository) RotateRefresh(ctx context.Context, raw string, 
 	if _, err = tx.Exec(ctx, `INSERT INTO refresh_tokens(id,user_id,family_id,token_hash,expires_at) VALUES($1,$2,$3,$4,$5)`, uuid.NewString(), userID, familyID, security.TokenHash(newRaw), newExpires); err != nil {
 		return model.Tokens{}, err
 	}
-	access, err := tokenManager.Issue(userID, familyID, role)
+	access, err := tokenManager.Issue(userID, familyID, role, passwordVersion)
 	if err != nil {
 		return model.Tokens{}, err
 	}

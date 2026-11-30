@@ -33,7 +33,7 @@ func TestNormalizeEmailAndMask(t *testing.T) {
 
 func TestTokenManagerRejectsWrongIssuerAndAcceptsValidToken(t *testing.T) {
 	m := security.TokenManager{Key: []byte("01234567890123456789012345678901"), Issuer: "issuer", Audience: "audience", TTL: time.Minute}
-	raw, err := m.Issue("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "USER")
+	raw, err := m.Issue("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "USER", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
