@@ -125,10 +125,18 @@ func (r *PostgresRepository) Delete(ctx context.Context, userID, teamID string) 
 }
 
 func (r *PostgresRepository) RequestJoin(ctx context.Context, userID, joinCode, nickname string) (model.JoinRequest, error) {
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return model.JoinRequest{}, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`, userID); err != nil {
+		return model.JoinRequest{}, err
+	}
 	var request model.JoinRequest
 	request.UserID = userID
 	request.Nickname = nickname
-	err := r.Pool.QueryRow(ctx, `INSERT INTO team_join_requests(id,team_id,user_id,nickname)
+	err = tx.QueryRow(ctx, `INSERT INTO team_join_requests(id,team_id,user_id,nickname)
 		SELECT gen_random_uuid(),t.id,$1,$2 FROM teams t
 		WHERE t.join_code=$3 AND NOT EXISTS(SELECT 1 FROM team_members tm WHERE tm.team_id=t.id AND tm.user_id=$1)
 		ON CONFLICT (team_id,user_id) DO UPDATE SET nickname=EXCLUDED.nickname,status='PENDING',reviewed_by=NULL,created_at=now(),reviewed_at=NULL
@@ -138,7 +146,7 @@ func (r *PostgresRepository) RequestJoin(ctx context.Context, userID, joinCode, 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			var codeExists bool
-			if queryErr := r.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams WHERE join_code=$1)`, joinCode).Scan(&codeExists); queryErr != nil {
+			if queryErr := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams WHERE join_code=$1)`, joinCode).Scan(&codeExists); queryErr != nil {
 				return model.JoinRequest{}, queryErr
 			}
 			if !codeExists {
@@ -147,6 +155,9 @@ func (r *PostgresRepository) RequestJoin(ctx context.Context, userID, joinCode, 
 			return model.JoinRequest{}, model.ErrConflict
 		}
 		return model.JoinRequest{}, normalizeError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return model.JoinRequest{}, err
 	}
 	return request, nil
 }

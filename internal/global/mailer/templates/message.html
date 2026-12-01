@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{{.Title}}</title>
+    <style>
+      @font-face {
+        font-family: 'Scene-Spect Mail Noto';
+        src: local('Noto Sans KR'), url('{{.FontURL}}') format('woff2');
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+      }
+      @media screen and (max-width: 479px) {
+        .mail-gutter { padding: 20px 16px !important; }
+        .mail-card { padding: 24px !important; }
+      }
+    </style>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f4f5f7;color:#16181d;font-family:'Scene-Spect Mail Noto','Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',Arial,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f4f5f7" style="background-color:#f4f5f7;">
+      <tr>
+        <td class="mail-gutter" align="center" style="padding:40px 24px;">
+          <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
+            <tr>
+              <td class="mail-card" bgcolor="#ffffff" style="padding:32px;border:1px solid #e5e7eb;border-radius:12px;background-color:#ffffff;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td>
+                      <img src="cid:scenespect-logo@sspect.live" alt="Scene-Spect" width="211" height="66" style="display:block;border:0;max-width:100%;height:auto;">
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:24px;">{{template "divider"}}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:23px;padding-bottom:1px;overflow-wrap:break-word;">
+                      <h1 style="margin:0 0 12px;color:#16181d;font-size:26px;font-weight:700;line-height:34px;letter-spacing:-0.1px;">{{.Title}}</h1>
+                      {{if .Greeting}}<p style="margin:0;color:#16181d;font-size:16px;line-height:24px;">안녕하세요, Scene-Spect입니다.</p>{{end}}
+                      <p style="margin:0;color:#16181d;font-size:16px;line-height:24px;letter-spacing:-0.2px;">{{.Text}}</p>
+                    </td>
+                  </tr>
+                  {{if .Code}}
+                  <tr>
+                    <td style="padding-top:24px;">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td align="center" bgcolor="#eff6ff" style="padding:24px 16px;border-radius:8px;background-color:#eff6ff;">
+                            <p style="margin:0 0 20.5px;color:#64748b;font-size:13px;font-weight:500;line-height:19.5px;">이메일 인증 코드</p>
+                            <p aria-label="인증 코드" style="margin:0;color:#2563eb;font-size:36px;font-weight:700;line-height:45px;letter-spacing:7px;text-indent:7px;">{{.Code}}</p>
+                            {{if .CopyURL}}
+                            <table role="presentation" width="160" align="center" cellpadding="0" cellspacing="0" style="margin:12px auto 0;">
+                              <tr>
+                                <td align="center" width="160" height="40" bgcolor="#2563eb" style="height:40px;border-radius:6px;background-color:#2563eb;">
+                                  <a href="{{.CopyURL}}" style="display:block;border-radius:6px;color:#ffffff;font-size:14px;font-weight:500;line-height:40px;text-decoration:none;">인증 코드 복사</a>
+                                </td>
+                              </tr>
+                            </table>
+                            {{end}}
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  {{else}}
+                  {{if .TeamName}}
+                  <tr>
+                    <td style="padding-top:24px;">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f8fafc" style="border:1px solid #e5e7eb;border-radius:8px;background-color:#f8fafc;">
+                        <tr>
+                          <td width="48" style="padding:16px 14px 16px 16px;">
+                            <table role="presentation" width="48" cellpadding="0" cellspacing="0">
+                              <tr>
+                                <td align="center" valign="middle" width="48" height="48" bgcolor="#2563eb" style="border-radius:8px;color:#ffffff;font-size:22px;font-weight:700;line-height:26px;">{{.TeamInitial}}</td>
+                              </tr>
+                            </table>
+                          </td>
+                          <td valign="middle" style="padding:16px 16px 16px 0;overflow-wrap:anywhere;">
+                            <p style="margin:0 0 2px;color:#16181d;font-size:18px;font-weight:700;line-height:27px;">{{.TeamName}}</p>
+                            <p style="margin:0;color:#64748b;font-size:14px;line-height:21px;">초대한 사람 · {{.InviterName}}</p>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  {{end}}
+                  <tr>
+                    <td style="padding-top:{{if .TeamName}}16px{{else}}24px{{end}};">
+                      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                        <tr>
+                          <td align="center" bgcolor="#2563eb" style="border-radius:5px;background-color:#2563eb;">
+                            <a href="{{.URL}}" style="display:block;padding:8px 20px;color:#ffffff;font-size:16px;font-weight:500;line-height:19px;letter-spacing:-0.1px;text-decoration:none;">{{.Action}}</a>
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+                  {{end}}
+                  <tr>
+                    <td style="padding-top:24px;color:#64748b;font-size:14px;line-height:21px;letter-spacing:-0.2px;overflow-wrap:break-word;">
+                      <p style="margin:0;{{if .Greeting}}min-height:42px;{{end}}">{{.Note}}</p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:24px;">{{template "divider"}}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding-top:24px;color:#64748b;font-size:12px;line-height:18px;letter-spacing:-0.1px;">
+                      <p style="margin:0 0 5px;">본 메일은 발신 전용으로 회신할 수 없습니다.</p>
+                      <p style="margin:0;">© 2026 Scene-Spect. All rights reserved.</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
+          <!--[if mso]></td></tr></table><![endif]-->
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+{{define "divider"}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+  <tr><td height="1" bgcolor="#e5e7eb" style="height:1px;font-size:1px;line-height:1px;"></td></tr>
+</table>
+{{end}}

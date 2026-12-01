@@ -21,6 +21,8 @@ type UseCase interface {
 	RequestJoin(context.Context, string, string, string) (model.JoinRequest, error)
 	Requests(context.Context, string, string) ([]model.JoinRequest, error)
 	ReviewRequest(context.Context, string, string, string, bool) error
+	Invite(ctx context.Context, actorID, inviterName, teamID, recipient string) error
+	AcceptInvitation(context.Context, string, string) (string, error)
 	Members(context.Context, string, string) ([]model.Member, error)
 	SetRole(context.Context, string, string, string, model.Role) error
 	SetProjectCreation(context.Context, string, string, string, bool) error
@@ -40,6 +42,8 @@ func (h *TeamHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc) {
 	teams.GET("/name-availability", h.NameAvailability)
 	teams.PUT("/order", h.Reorder)
 	teams.POST("/join-requests", h.Join)
+	teams.POST("/:teamId/invitations", h.Invite)
+	teams.POST("/invitations/accept", h.AcceptInvitation)
 	teams.GET("/:teamId", h.Get)
 	teams.PATCH("/:teamId", h.Update)
 	teams.DELETE("/:teamId", h.Delete)

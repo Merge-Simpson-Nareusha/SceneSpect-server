@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -20,6 +21,8 @@ type Repository interface {
 	Update(context.Context, string, string, model.UpdateTeam) (model.Team, error)
 	Delete(context.Context, string, string) error
 	RequestJoin(context.Context, string, string, string) (model.JoinRequest, error)
+	CreateInvitation(context.Context, string, string, string, string, time.Time) (string, error)
+	AcceptInvitation(context.Context, string, string) (string, error)
 	Requests(context.Context, string, string) ([]model.JoinRequest, error)
 	ReviewRequest(context.Context, string, string, string, bool) error
 	Members(context.Context, string, string) ([]model.Member, error)
@@ -30,10 +33,14 @@ type Repository interface {
 	Reorder(context.Context, string, []string) error
 }
 
-type TeamService struct{ repository Repository }
+type TeamService struct {
+	repository       Repository
+	sendInvitation   func(to, teamName, inviterName, token string) error
+	limitInvitations func(context.Context, string, string, int, time.Duration) error
+}
 
-func NewTeamService(repository Repository) *TeamService {
-	return &TeamService{repository: repository}
+func NewTeamService(repository Repository, sendInvitation func(to, teamName, inviterName, token string) error, limitInvitations func(context.Context, string, string, int, time.Duration) error) *TeamService {
+	return &TeamService{repository: repository, sendInvitation: sendInvitation, limitInvitations: limitInvitations}
 }
 
 func (s *TeamService) Create(ctx context.Context, userID, nickname string, input model.CreateTeam) (model.Team, error) {

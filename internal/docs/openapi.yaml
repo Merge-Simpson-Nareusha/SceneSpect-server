@@ -1309,6 +1309,111 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "서버 오류가 발생했습니다"}
+  /api/v1/teams/{teamId}/invitations:
+    post:
+      tags: [Teams]
+      summary: 팀 초대 메일 발송
+      description: |
+        팀장과 부팀장이 대상 이메일로 24시간 유효한 초대 링크를 보냅니다.
+        같은 팀과 이메일로 다시 발송하면 이전 링크가 만료됩니다.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+            example: { email: member@example.com }
+      responses:
+        '204':
+          description: SMTP 서버에 초대 메일 전달 완료
+        '400':
+          description: 팀 ID 또는 이메일 형식이 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: 로그인 필요
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: 팀 초대 권한 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: 팀이 없거나 요청자가 팀원이 아님
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: 해당 이메일이 이미 팀에 가입되어 있음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: 발송 한도 초과 또는 같은 이메일로 발송한 지 1분 미만
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '503':
+          description: SMTP 미설정 또는 초대 메일 발송 실패
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /api/v1/teams/invitations/accept:
+    post:
+      tags: [Teams]
+      summary: 이메일 초대 수락
+      description: 수신 이메일이 인증된 계정으로 수락하면 일반 팀원으로 즉시 가입됩니다. 초대 링크는 한 번만 사용할 수 있습니다.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 43, maxLength: 43 }
+            example: { token: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA }
+      responses:
+        '200':
+          description: 가입한 팀의 ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [teamId]
+                properties:
+                  teamId: { type: string, format: uuid }
+              example: { teamId: 550e8400-e29b-41d4-a716-446655440010 }
+        '400':
+          description: 초대 토큰 형식이 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401':
+          description: 로그인 필요
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '403':
+          description: 로그인한 계정의 이메일이 초대 대상과 다르거나 이메일 인증이 필요함
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '410':
+          description: 초대 링크가 유효하지 않거나 이미 사용됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /api/v1/teams/join-requests:
     post:
       tags: [Teams]
