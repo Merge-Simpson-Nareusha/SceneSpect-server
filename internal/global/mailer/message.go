@@ -33,7 +33,7 @@ var (
 type message struct {
 	Title, Text, Note                  string
 	Greeting                           bool
-	Code                               string
+	Code, CopyURL                      string
 	Action, URL, Validity              string
 	TeamInitial, TeamName, InviterName string
 }

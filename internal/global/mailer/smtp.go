@@ -22,11 +22,17 @@ type SMTP struct {
 
 // # 이메일 인증 코드 전송 기능
 func (s SMTP) Verification(to, code string) error {
+	origin, err := url.Parse(s.WebOrigin)
+	if err != nil {
+		return err
+	}
+	copyLink := origin.ResolveReference(&url.URL{Path: "/signup/code", Fragment: code})
 	return s.send(to, message{
 		Title:    "이메일 인증",
 		Greeting: true,
 		Text:     "회원가입을 위해 아래 인증 코드를 인증 화면에 입력해 주세요.",
 		Code:     code,
+		CopyURL:  copyLink.String(),
 		Validity: "코드는 5분 동안 유효합니다.",
 		Note:     "인증 코드는 다른 사람에게 공유하지 마세요. 본인이 요청하지 않았다면 이 메일을 무시해 주세요.",
 	})
