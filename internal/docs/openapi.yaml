@@ -2350,6 +2350,83 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FusionVersionId'
+    post:
+      tags: [Projects]
+      summary: 영상 버전의 Fusion 분석 요청
+      description: 저장된 버전 영상을 Fusion에 전송합니다. 프로젝트 편집 권한이 필요하며 본문은 사용하지 않습니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '202':
+          description: 분석 작업 접수
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FusionJobResponse' }
+        '400': { description: 분석할 수 없는 영상 }
+        '401': { description: SceneSpect 인증 필요 }
+        '403': { description: 프로젝트 편집 권한 없음 }
+        '404': { description: 프로젝트, 버전 또는 영상 파일을 찾을 수 없음 }
+        '413': { description: Fusion의 영상 크기 또는 길이 한도 초과 }
+        '415': { description: Fusion에서 지원하지 않는 영상 형식 }
+        '429': { description: Fusion 분석 대기열 가득 참 }
+        '502': { description: Fusion 서버 응답 오류 }
+        '503': { description: Fusion 연결 설정이 없거나 서버를 사용할 수 없음 }
+        '504': { description: Fusion 서버 요청 시간 초과 }
+  /api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FusionVersionId'
+      - $ref: '#/components/parameters/FusionJobId'
+    get:
+      tags: [Projects]
+      summary: Fusion 분석 작업 상태 조회
+      description: 프로젝트에 접근할 수 있는 사용자가 해당 영상 버전의 작업을 조회합니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: 분석 작업 상태
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FusionJobResponse' }
+        '401': { description: SceneSpect 인증 필요 }
+        '404': { description: 접근할 수 있는 프로젝트·버전 또는 작업이 없음 }
+        '502': { description: Fusion 서버 응답 오류 }
+        '503': { description: Fusion 연결 설정이 없거나 서버를 사용할 수 없음 }
+        '504': { description: Fusion 서버 요청 시간 초과 }
+  /api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs/{jobId}/result:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FusionVersionId'
+      - $ref: '#/components/parameters/FusionJobId'
+    get:
+      tags: [Projects]
+      summary: 완료된 Fusion 작업의 결과 조회
+      description: 분석 이력에 보관하려면 응답의 analysis 필드를 기존 PUT 분석 결과 저장 API에 전달합니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: 검토 후보, 보류 후보 및 처리 정보
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analysis, suppressedEvents, decodeFailedWindowCount]
+                properties:
+                  analysis: { $ref: '#/components/schemas/FusionPayload' }
+                  suppressedEvents:
+                    type: array
+                    items: { $ref: '#/components/schemas/FusionEvent' }
+                  audioTrack: { type: boolean }
+                  decodeFailedWindowCount: { type: integer, minimum: 0 }
+        '401': { description: SceneSpect 인증 필요 }
+        '404': { description: 접근할 수 있는 프로젝트·버전 또는 작업이 없음 }
+        '409': { description: 작업이 진행 중이거나 실패하여 완료 결과가 없음 }
+        '502': { description: Fusion 서버 응답 또는 결과 형식 오류 }
+        '503': { description: Fusion 연결 설정이 없거나 서버를 사용할 수 없음 }
+        '504': { description: Fusion 서버 요청 시간 초과 }
   /api/v1/projects/{projectId}/versions/{versionId}/analysis:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -3658,6 +3735,16 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    FusionVersionId:
+      name: versionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FusionJobId:
+      name: jobId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9a-f]{32}$' }
     ProjectId:
       name: projectId
       in: path
@@ -3780,10 +3867,21 @@ components:
       properties:
         videoUrl: { type: string, description: 업로드 응답의 서명 url을 그대로 전달합니다. 업로드한 사용자에게 묶인 URL이며 1시간 안에 등록해야 합니다. }
         fileName: { type: string, maxLength: 255, description: 업로드 응답의 fileName입니다. 생략하면 videoUrl의 파일명을 사용합니다. }
+    FusionJobResponse:
+      type: object
+      required: [job]
+      properties:
+        job:
+          type: object
+          required: [analysisId, status]
+          properties:
+            analysisId: { type: string, pattern: '^[0-9a-f]{32}$' }
+            status: { type: string, enum: [queued, running, succeeded, failed] }
+            errorCode: { type: string, example: analysis_timeout }
     FusionPayload:
       type: object
       description: |
-        Fusion Service Payload v1.0(분석 서버가 보내는 원문). 영상 원본과 원본 미디어 메타데이터(파일명·경로·전체 길이)는 넣지 않으며,
+        SceneSpect가 저장하는 Fusion Service Payload v1.0. 영상 원본과 원본 미디어 메타데이터(파일명·경로·전체 길이)는 넣지 않으며,
         정의되지 않은 필드는 받지 않습니다. start_time·end_time은 각 ms 값에서 계산한 표시값이어야 합니다.
       required: [schema_version, shots, events, settings]
       additionalProperties: false
@@ -3797,7 +3895,7 @@ components:
         events:
           type: array
           maxItems: 5000
-          description: 검토할 탐지 후보. 기본 gate에서 보류된 후보도 포함합니다.
+          description: 검토할 탐지 후보. 분석 작업 결과 조회에서는 보류된 후보를 별도로 반환합니다.
           items: { $ref: '#/components/schemas/FusionEvent' }
         settings: { $ref: '#/components/schemas/FusionSettings' }
     FusionShot:
