@@ -21,7 +21,7 @@ func (h *TeamHandler) Invite(c *gin.Context) {
 	if !response.BindJSON(c, &input) {
 		return
 	}
-	err := h.service.Invite(c.Request.Context(), user.ID, c.Param("teamId"), input.Email)
+	err := h.service.Invite(c.Request.Context(), user.ID, user.Nickname, c.Param("teamId"), input.Email)
 	if errors.Is(err, model.ErrInvitationDelivery) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": model.ErrInvitationDelivery.Error()})
 		return

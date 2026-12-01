@@ -18,15 +18,24 @@ import (
 //go:embed templates/message.html
 var messageHTML string
 
-//go:embed templates/scenespect-mark.png
-var scenespectMark []byte
+//go:embed templates/scenespect-logo.png
+var scenespectLogo []byte
 
-var messageTemplate = template.Must(template.New("message").Parse(messageHTML))
+//go:embed templates/noto-sans-kr.woff2
+var messageFont []byte
+
+var (
+	messageTemplate = template.Must(template.New("message").Parse(messageHTML))
+	// 고정 문구에 사용되는 글리프를 내장해 메일 열람 시 외부 글꼴 요청을 피합니다.
+	messageFontURL = template.URL("data:font/woff2;base64," + base64.StdEncoding.EncodeToString(messageFont))
+)
 
 type message struct {
-	Title, Text, Note string
-	Code              string
-	Action, URL       string
+	Title, Text, Note                  string
+	Greeting                           bool
+	Code                               string
+	Action, URL, Validity              string
+	TeamInitial, TeamName, InviterName string
 }
 
 func (m message) plainText() string {
@@ -34,12 +43,25 @@ func (m message) plainText() string {
 	if m.URL != "" {
 		action = m.Action + ": " + m.URL
 	}
-	return strings.Join([]string{m.Title, m.Text, action, m.Note}, "\n\n") + "\n"
+	text := m.Text
+	if m.Greeting {
+		text = "안녕하세요, Scene-Spect입니다.\n" + text
+	}
+	sections := []string{m.Title, text}
+	if m.TeamName != "" {
+		sections = append(sections, m.TeamName+"\n초대한 사람 · "+m.InviterName)
+	}
+	sections = append(sections, action, m.Validity, m.Note, "본 메일은 발신 전용으로 회신할 수 없습니다.")
+	return strings.Join(sections, "\n\n") + "\n"
 }
 
 func (m message) encode(from, to *mail.Address) ([]byte, error) {
 	var html bytes.Buffer
-	if err := messageTemplate.Execute(&html, m); err != nil {
+	data := struct {
+		message
+		FontURL template.URL
+	}{message: m, FontURL: messageFontURL}
+	if err := messageTemplate.Execute(&html, data); err != nil {
 		return nil, err
 	}
 	var body bytes.Buffer
@@ -52,18 +74,18 @@ func (m message) encode(from, to *mail.Address) ([]byte, error) {
 	if err := writeTextPart(related, "text/html; charset=UTF-8", html.Bytes()); err != nil {
 		return nil, err
 	}
-	markPart, err := related.CreatePart(textproto.MIMEHeader{
+	logoPart, err := related.CreatePart(textproto.MIMEHeader{
 		"Content-Type":              {"image/png"},
 		"Content-Transfer-Encoding": {"base64"},
-		"Content-Id":                {"<scenespect-mark@sspect.live>"},
+		"Content-Id":                {"<scenespect-logo@sspect.live>"},
 		"Content-Disposition":       {"inline"},
 	})
 	if err != nil {
 		return nil, err
 	}
-	encodedMark := base64.StdEncoding.EncodeToString(scenespectMark)
-	for start := 0; start < len(encodedMark); start += 76 {
-		if _, err := fmt.Fprintf(markPart, "%s\r\n", encodedMark[start:min(start+76, len(encodedMark))]); err != nil {
+	encodedLogo := base64.StdEncoding.EncodeToString(scenespectLogo)
+	for start := 0; start < len(encodedLogo); start += 76 {
+		if _, err := fmt.Fprintf(logoPart, "%s\r\n", encodedLogo[start:min(start+76, len(encodedLogo))]); err != nil {
 			return nil, err
 		}
 	}

@@ -8,6 +8,8 @@ import (
 	"net/smtp"
 	"net/url"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // SMTP는 실제 메일 서버에 연결하는 Sender 구현입니다.
@@ -21,10 +23,12 @@ type SMTP struct {
 // # 이메일 인증 코드 전송 기능
 func (s SMTP) Verification(to, code string) error {
 	return s.send(to, message{
-		Title: "가입 이메일 인증",
-		Text:  "SceneSpect 가입 화면에 아래 인증 코드를 입력해 주세요.",
-		Code:  code,
-		Note:  "코드는 5분 동안 유효합니다. 가입을 요청하지 않았다면 이 메일을 무시해 주세요.",
+		Title:    "이메일 인증",
+		Greeting: true,
+		Text:     "회원가입을 위해 아래 인증 코드를 인증 화면에 입력해 주세요.",
+		Code:     code,
+		Validity: "코드는 5분 동안 유효합니다.",
+		Note:     "인증 코드는 다른 사람에게 공유하지 마세요. 본인이 요청하지 않았다면 이 메일을 무시해 주세요.",
 	})
 }
 
@@ -35,26 +39,33 @@ func (s SMTP) PasswordReset(to, token string) error {
 		return err
 	}
 	return s.send(to, message{
-		Title:  "비밀번호 재설정",
-		Text:   "아래 버튼을 눌러 SceneSpect 계정의 새 비밀번호를 설정해 주세요.",
-		Action: "비밀번호 재설정",
-		URL:    resetLink,
-		Note:   "링크는 15분 동안 유효하며 한 번만 사용할 수 있습니다. 요청하지 않았다면 이 메일을 무시해 주세요.",
+		Title:    "비밀번호 재설정",
+		Greeting: true,
+		Text:     "비밀번호 재설정 요청을 받았습니다. 아래 버튼을 눌러 새로운 비밀번호를 설정해 주세요.",
+		Action:   "비밀번호 재설정",
+		URL:      resetLink,
+		Validity: "링크는 15분 동안 유효하며 한 번만 사용할 수 있습니다.",
+		Note:     "본인이 요청하지 않았다면 이 메일을 무시해 주세요. 기존 비밀번호는 변경되지 않습니다.",
 	})
 }
 
-func (s SMTP) TeamInvitation(to, teamName, token string) error {
+func (s SMTP) TeamInvitation(to, teamName, inviterName, token string) error {
 	origin, err := url.Parse(s.WebOrigin)
 	if err != nil {
 		return err
 	}
 	link := origin.ResolveReference(&url.URL{Path: "/teams/invite", Fragment: token})
+	initial, _ := utf8.DecodeRuneInString(teamName)
 	return s.send(to, message{
-		Title:  "팀 초대",
-		Text:   fmt.Sprintf("%s 팀에 초대받았습니다. 이 메일을 받은 주소로 로그인하거나 가입한 뒤 초대를 수락해 주세요.", teamName),
-		Action: "팀 초대 확인",
-		URL:    link.String(),
-		Note:   "초대 링크는 24시간 동안 유효합니다. 수락하면 일반 팀원으로 바로 가입됩니다.",
+		Title:       "팀에 초대되었어요",
+		Text:        fmt.Sprintf("%s님이 회원님을 Scene-Spect의 팀에 초대했습니다. 팀에 참여하고 영상 분석과 피드백을 함께 진행해 보세요.", inviterName),
+		TeamName:    teamName,
+		TeamInitial: string(unicode.ToUpper(initial)),
+		InviterName: inviterName,
+		Action:      "팀 참여하기",
+		URL:         link.String(),
+		Validity:    "초대 링크는 24시간 동안 유효합니다. 초대받은 이메일로 로그인해 수락하면 팀에 가입됩니다.",
+		Note:        "팀에 참여하고 싶지 않거나 예상하지 못한 초대라면 이 메일을 무시해 주세요.",
 	})
 }
 

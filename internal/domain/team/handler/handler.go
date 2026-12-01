@@ -21,7 +21,7 @@ type UseCase interface {
 	RequestJoin(context.Context, string, string, string) (model.JoinRequest, error)
 	Requests(context.Context, string, string) ([]model.JoinRequest, error)
 	ReviewRequest(context.Context, string, string, string, bool) error
-	Invite(context.Context, string, string, string) error
+	Invite(ctx context.Context, actorID, inviterName, teamID, recipient string) error
 	AcceptInvitation(context.Context, string, string) (string, error)
 	Members(context.Context, string, string) ([]model.Member, error)
 	SetRole(context.Context, string, string, string, model.Role) error

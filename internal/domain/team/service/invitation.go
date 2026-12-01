@@ -14,7 +14,7 @@ import (
 
 const invitationTTL = 24 * time.Hour
 
-func (s *TeamService) Invite(ctx context.Context, actorID, teamID, recipient string) error {
+func (s *TeamService) Invite(ctx context.Context, actorID, inviterName, teamID, recipient string) error {
 	if _, err := uuid.Parse(teamID); err != nil {
 		return model.ErrInvalid
 	}
@@ -36,7 +36,7 @@ func (s *TeamService) Invite(ctx context.Context, actorID, teamID, recipient str
 	if err != nil {
 		return err
 	}
-	if err := s.sendInvitation(email, name, token); err != nil {
+	if err := s.sendInvitation(email, name, inviterName, token); err != nil {
 		log.Print("팀 초대 SMTP 발송 실패")
 		return model.ErrInvitationDelivery
 	}

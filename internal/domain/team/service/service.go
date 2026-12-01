@@ -35,11 +35,11 @@ type Repository interface {
 
 type TeamService struct {
 	repository       Repository
-	sendInvitation   func(to, teamName, token string) error
+	sendInvitation   func(to, teamName, inviterName, token string) error
 	limitInvitations func(context.Context, string, string, int, time.Duration) error
 }
 
-func NewTeamService(repository Repository, sendInvitation func(to, teamName, token string) error, limitInvitations func(context.Context, string, string, int, time.Duration) error) *TeamService {
+func NewTeamService(repository Repository, sendInvitation func(to, teamName, inviterName, token string) error, limitInvitations func(context.Context, string, string, int, time.Duration) error) *TeamService {
 	return &TeamService{repository: repository, sendInvitation: sendInvitation, limitInvitations: limitInvitations}
 }
 
