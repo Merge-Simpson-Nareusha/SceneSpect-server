@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>{{.Title}}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f3f6fc;color:#16181d;font-family:Arial,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f3f6fc;">
+      <tr>
+        <td align="center" style="padding:28px 16px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;">
+            <tr>
+              <td bgcolor="#1142b0" style="padding:24px 28px;border-radius:14px 14px 0 0;background-color:#1142b0;background-image:linear-gradient(135deg,#1142b0,#2563eb 70%,#3e77f3);">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td width="27">
+                      <img src="cid:scenespect-mark@sspect.live" alt="" width="27" height="34" style="display:block;border:0;">
+                    </td>
+                    <td style="padding-left:11px;color:#ffffff;font-size:22px;font-weight:700;line-height:28px;">
+                      SceneSpect
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td bgcolor="#ffffff" style="padding:32px 28px;border-radius:0 0 14px 14px;background-color:#ffffff;">
+                <h1 style="margin:0 0 14px;font-size:26px;line-height:1.3;word-break:keep-all;">{{.Title}}</h1>
+                <p style="margin:0 0 22px;color:#384359;font-size:16px;line-height:1.65;word-break:keep-all;">{{.Text}}</p>
+                {{if .Code}}
+                <p aria-label="인증 코드" style="margin:0 0 22px;padding:17px 16px;border:1px solid #d7e4ff;border-radius:10px;background-color:#edf4ff;color:#1142b0;font-family:Consolas,monospace;font-size:28px;line-height:1.25;letter-spacing:0.16em;">{{.Code}}</p>
+                {{else}}
+                <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 22px;">
+                  <tr>
+                    <td bgcolor="#2563eb" style="border-radius:8px;">
+                      <a href="{{.URL}}" style="display:inline-block;border:1px solid #2563eb;border-radius:8px;padding:13px 20px;color:#ffffff;font-size:16px;font-weight:700;line-height:1.3;text-decoration:none;">{{.Action}}</a>
+                    </td>
+                  </tr>
+                </table>
+                {{end}}
+                <p style="margin:0;color:#4d5c74;font-size:14px;line-height:1.65;word-break:keep-all;">{{.Note}}</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

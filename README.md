@@ -18,7 +18,7 @@ docker compose up --build
 
 Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주소도 사용할 수 있습니다. Springdoc 호환 OpenAPI JSON은 `/v3/api-docs`, YAML은 `/openapi.yaml`에서 제공됩니다. UI 정적 리소스는 CDN에서 가져오므로 브라우저가 인터넷에 연결되어 있어야 합니다. `WEB_ORIGIN`은 OAuth 이동에 사용할 기본 origin이고, `CORS_ORIGINS`는 쉼표로 구분한 정확한 허용 origin 목록입니다. 운영에서는 SMTP, `COOKIE_SECURE=true`, HTTPS `WEB_ORIGIN`, `CORS_ORIGINS`, `API_BASE_URL`을 사용해야 합니다.
 
-가입 인증 코드와 비밀번호 재설정 메일은 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`으로 발송합니다. 개발 환경에서 실제 SMTP와 Discord 봇을 함께 구성하면 같은 코드 또는 링크를 양쪽에 전달합니다. 두 채널 중 하나로 전달하면 요청이 성공하며, 실패한 채널 이름만 서버 로그에 남습니다. `SMTP_HOST=console`에서는 Discord 채널이 설정된 흐름을 해당 채널로 전달합니다.
+가입 인증 코드와 비밀번호 재설정 메일은 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`으로 발송합니다. SceneSpect 발신 주소는 `noreply@sspect.live`이며, 메일 서비스에 등록한 발신 주소와 SMTP 로그인은 각각 `MAIL_FROM`과 `SMTP_USER`에 설정합니다. 개발 환경에서 실제 SMTP와 Discord 봇을 함께 구성하면 같은 코드 또는 링크를 양쪽에 전달합니다. 두 채널 중 하나로 전달하면 요청이 성공하며, 실패한 채널 이름만 서버 로그에 남습니다. `SMTP_HOST=console`에서는 Discord 채널이 설정된 흐름을 해당 채널로 전달합니다.
 
 Discord에는 `DISCORD_BOT_TOKEN`, 가입 코드용 `DISCORD_CHANNEL_ID`, 재설정용 `DISCORD_PASSWORD_RESET_CHANNEL_ID`를 설정합니다. 개발팀 전용 비공개 채널을 사용하고 가입과 재설정 채널을 분리하세요. 봇에는 각 채널의 `View Channel`과 `Send Messages` 권한을 부여합니다. 봇 토큰과 SMTP 비밀번호는 서버의 비공개 환경변수로 전달합니다. `PASSWORD_RESET_PAGE_URL` 기본값은 `WEB_ORIGIN/password/reset`이며, 토큰은 15분 동안 유효합니다.
 

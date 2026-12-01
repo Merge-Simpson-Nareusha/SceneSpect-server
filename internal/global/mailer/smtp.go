@@ -3,8 +3,8 @@ package mailer
 import (
 	"crypto/tls"
 	"fmt"
-	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"time"
@@ -20,7 +20,12 @@ type SMTP struct {
 
 // # 이메일 인증 코드 전송 기능
 func (s SMTP) Verification(to, code string) error {
-	return s.send(to, "SceneSpect 이메일 인증번호", fmt.Sprintf("인증번호는 %s입니다. 5분 안에 입력해 주세요.\n", code))
+	return s.send(to, message{
+		Title: "가입 이메일 인증",
+		Text:  "SceneSpect 가입 화면에 아래 인증 코드를 입력해 주세요.",
+		Code:  code,
+		Note:  "코드는 5분 동안 유효합니다. 가입을 요청하지 않았다면 이 메일을 무시해 주세요.",
+	})
 }
 
 // # 비밀번호 재설정 메일 전송 기능
@@ -29,8 +34,13 @@ func (s SMTP) PasswordReset(to, token string) error {
 	if err != nil {
 		return err
 	}
-	body := fmt.Sprintf("비밀번호 재설정 링크:\n%s\n\n이 링크는 15분 동안 유효하며 한 번만 사용할 수 있습니다.\n요청하지 않았다면 이 메일을 무시해 주세요.\n", resetLink)
-	return s.send(to, "SceneSpect 비밀번호 재설정", body)
+	return s.send(to, message{
+		Title:  "비밀번호 재설정",
+		Text:   "아래 버튼을 눌러 SceneSpect 계정의 새 비밀번호를 설정해 주세요.",
+		Action: "비밀번호 재설정",
+		URL:    resetLink,
+		Note:   "링크는 15분 동안 유효하며 한 번만 사용할 수 있습니다. 요청하지 않았다면 이 메일을 무시해 주세요.",
+	})
 }
 
 func (s SMTP) TeamInvitation(to, teamName, token string) error {
@@ -39,14 +49,28 @@ func (s SMTP) TeamInvitation(to, teamName, token string) error {
 		return err
 	}
 	link := origin.ResolveReference(&url.URL{Path: "/teams/invite", Fragment: token})
-	body := fmt.Sprintf("%s 팀에 초대받았습니다.\n\n%s\n\n초대받은 이메일로 로그인하거나 가입한 뒤 초대를 수락해 주세요. 링크는 24시간 동안 유효합니다.\n", teamName, link)
-	return s.send(to, "SceneSpect 팀 초대", body)
+	return s.send(to, message{
+		Title:  "팀 초대",
+		Text:   fmt.Sprintf("%s 팀에 초대받았습니다. 이 메일을 받은 주소로 로그인하거나 가입한 뒤 초대를 수락해 주세요.", teamName),
+		Action: "팀 초대 확인",
+		URL:    link.String(),
+		Note:   "초대 링크는 24시간 동안 유효합니다. 수락하면 일반 팀원으로 바로 가입됩니다.",
+	})
 }
 
 // # SMTP 메일 발송 기능
-func (s SMTP) send(to, subject, body string) error {
+func (s SMTP) send(to string, content message) error {
 	addr := net.JoinHostPort(s.Host, s.Port)
-	msg := []byte("From: " + s.From + "\r\n" + "To: " + to + "\r\n" + "Subject: " + mime.QEncoding.Encode("UTF-8", subject) + "\r\n" + "Content-Type: text/plain; charset=UTF-8\r\n\r\n" + body)
+	from, err := mail.ParseAddress(s.From)
+	if err != nil {
+		return err
+	}
+	from.Name = "SceneSpect"
+	recipient := &mail.Address{Address: to}
+	msg, err := content.encode(from, recipient)
+	if err != nil {
+		return err
+	}
 	auth := smtp.PlainAuth("", s.User, s.Password, s.Host)
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
@@ -73,7 +97,7 @@ func (s SMTP) send(to, subject, body string) error {
 			return err
 		}
 	}
-	if err = c.Mail(s.From); err != nil {
+	if err = c.Mail(from.Address); err != nil {
 		return err
 	}
 	if err = c.Rcpt(to); err != nil {
