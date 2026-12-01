@@ -10,6 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/team/model"
 )
 
@@ -78,6 +80,13 @@ func (s *TeamService) NameAvailable(ctx context.Context, name, excludeTeamID str
 	name = strings.TrimSpace(name)
 	if !validText(name, 1, 80) {
 		return false, model.ErrInvalid
+	}
+	if excludeTeamID != "" {
+		id, err := uuid.Parse(excludeTeamID)
+		if err != nil {
+			return false, model.ErrInvalid
+		}
+		excludeTeamID = id.String()
 	}
 	return s.repository.NameAvailable(ctx, name, excludeTeamID)
 }

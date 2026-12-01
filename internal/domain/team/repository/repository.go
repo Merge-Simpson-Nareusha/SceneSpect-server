@@ -86,7 +86,9 @@ func (r *PostgresRepository) Get(ctx context.Context, userID, teamID string) (mo
 
 func (r *PostgresRepository) NameAvailable(ctx context.Context, name, excludeTeamID string) (bool, error) {
 	var available bool
-	err := r.Pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM teams WHERE lower(name)=lower($1) AND ($2='' OR id<>$2))`, name, excludeTeamID).Scan(&available)
+	err := r.Pool.QueryRow(ctx, `SELECT NOT EXISTS(
+		SELECT 1 FROM teams WHERE lower(name)=lower($1) AND id IS DISTINCT FROM NULLIF($2::text, '')::uuid
+	)`, name, excludeTeamID).Scan(&available)
 	return available, err
 }
 

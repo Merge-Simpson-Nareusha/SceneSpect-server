@@ -1259,6 +1259,13 @@ paths:
                 {
                   "available": true
                 }
+        '400':
+          description: 팀 이름이 없거나 제외할 팀 ID가 올바른 UUID가 아님
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example: {"error": "입력값을 확인해 주세요"}
         '401':
           description: 인증 정보가 없거나 올바르지 않음
           content:
