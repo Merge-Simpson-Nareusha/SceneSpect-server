@@ -101,9 +101,12 @@ func (r *PostgresRepository) Update(ctx context.Context, userID, teamID string, 
 	}
 	var team model.Team
 	err = tx.QueryRow(ctx, `UPDATE teams t SET name=$1,description=$2,youtube_url=$3,guideline=$4,avatar_url=$5,updated_at=now()
-		WHERE t.id=$6
-		RETURNING t.id,t.name,t.description,t.youtube_url,t.guideline,t.avatar_url,t.join_code,t.updated_at`, input.Name, input.Description, input.YouTubeURL, input.Guideline, input.AvatarURL, teamID).
-		Scan(&team.ID, &team.Name, &team.Description, &team.YouTubeURL, &team.Guideline, &team.AvatarURL, &team.JoinCode, &team.UpdatedAt)
+		FROM team_members actor
+		WHERE t.id=$6 AND actor.team_id=t.id AND actor.user_id=$7
+		RETURNING t.id,t.name,t.description,t.youtube_url,t.guideline,t.avatar_url,t.join_code,actor.role,
+		(SELECT count(*)::int FROM team_members all_members WHERE all_members.team_id=t.id),t.created_at,t.updated_at`,
+		input.Name, input.Description, input.YouTubeURL, input.Guideline, input.AvatarURL, teamID, userID).
+		Scan(&team.ID, &team.Name, &team.Description, &team.YouTubeURL, &team.Guideline, &team.AvatarURL, &team.JoinCode, &team.Role, &team.MemberCount, &team.CreatedAt, &team.UpdatedAt)
 	if err != nil {
 		return model.Team{}, normalizeError(err)
 	}
