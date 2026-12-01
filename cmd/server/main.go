@@ -83,7 +83,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	projectHandler := projecthandler.NewProjectHandler(projectservice.NewProjectService(projectrepository.NewPostgresRepository(postgres)), mediaStore)
+	projectRepository := projectrepository.NewPostgresRepository(postgres)
+	projectHandler := projecthandler.NewProjectHandler(projectservice.NewProjectService(projectRepository), mediaStore)
+	var fusionAnalysis projecthandler.FusionAnalysisUseCase
+	if cfg.FusionAPIBaseURL != "" {
+		fusionAnalysis = projectservice.NewFusionAnalysisService(projectRepository, mediaStore.OpenVideo, cfg.FusionAPIBaseURL, cfg.FusionAPIKey)
+	}
 	videoUploadMiB := cfg.MediaVideoUploadMiBPerSecond
 	if videoUploadMiB < 0 {
 		videoUploadMiB = media.AutoVideoUploadMiBPerSecond()
@@ -91,7 +96,7 @@ func main() {
 	mediaStore.SetVideoUploadRate(videoUploadMiB << 20)
 	log.Printf("media: video upload limit %d MiB/s (0 = unlimited, GOMAXPROCS %d)", videoUploadMiB, runtime.GOMAXPROCS(0))
 	mediaHandler := mediahandler.NewHandler(mediaStore)
-	router := newRouter(authHandler, teamHandler, projectHandler, mediaHandler)
+	router := newRouter(authHandler, teamHandler, projectHandler, mediaHandler, fusionAnalysis)
 	if err = router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		log.Fatal(err)
 	}

@@ -43,6 +43,7 @@ Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주�
 | 프로젝트 삭제 요청·검토 | POST, GET, PATCH | `/api/v1/projects/{projectId}/delete-requests`, `/api/v1/teams/{teamId}/project-delete-requests` |
 | 이미지·영상 업로드 및 조회 | POST, GET | `/api/v1/media/images`, `/api/v1/media/videos`, `/media/{filename}` |
 | 영상 분할 업로드 | POST, PUT, GET, DELETE | `/api/v1/media/videos/uploads`, `/uploads/{uploadId}/chunks/{index}`, `/uploads/{uploadId}/complete` |
+| Fusion 분석 작업 요청·상태·결과 조회 | POST, GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs` 및 하위 `/{jobId}`, `/{jobId}/result` |
 | 영상 분석 결과 저장·조회·이력 | PUT, GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis`, `/versions/{versionId}/analyses`, `/api/v1/projects/{projectId}/analyses/{analysisId}` |
 | 분석 검토 목록·검토 처리 | GET, PATCH | `/api/v1/projects/{projectId}/analysis-reviews`, `/versions/{versionId}/analysis/events/{eventId}` |
 
@@ -74,6 +75,15 @@ Access Token은 짧은 만료 시간을 가지며, Refresh Token 원문 대신 �
 Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 2 GiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 2 GiB까지 조정할 수 있습니다. 영상 업로드 전체 저장 속도는 기본값(`auto`)에서 사용 가능한 CPU 코어당 512 MiB/s로 제한되어 영상 업로드가 CPU의 약 25~50%를 넘지 않습니다. Docker Compose는 앱 컨테이너에 `cpus: 2`를 지정하므로 기본 상한은 1024 MiB/s입니다(서버 코어 수에 맞게 조정하세요). Docker에서 `cpus` 제한을 두면 그 코어 수로 계산하며, `MEDIA_VIDEO_UPLOAD_MIB_PER_SEC`에 MiB/s 값을 직접 넣거나 0으로 해제할 수 있습니다. JPEG·PNG 이미지는 다시 인코딩하지 않고 EXIF·XMP·IPTC·텍스트·주석 등 메타데이터와 파일 끝에 덧붙은 데이터만 제거해 원본 화질 그대로 저장합니다(색 프로필은 유지, 애니메이션 PNG는 첫 이미지만 저장). Cloudflare Tunnel을 경유하는 경우 Cloudflare 측 요청 본문 제한이 별도로 적용될 수 있습니다. 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 영상 업로드 응답은 1시간짜리 서명 URL을 돌려주며, 이 URL은 업로드한 사용자만 프로젝트나 버전에 연결할 수 있습니다. 프로젝트·버전 조회 응답은 프로젝트 접근 권한을 확인한 뒤 별도의 1시간 재생 URL을 발급합니다. 영상 URL은 만료되므로 재생이 거부되면 프로젝트나 버전을 다시 조회해 새 URL을 받아야 합니다. 영상은 `private, no-store`로 제공하며 이미지 캐시 동작은 기존과 같습니다.
 
 ## 영상 분석 결과
+
+Fusion 연동을 사용하려면 SceneSpect 서버의 환경에 `FUSION_API_BASE_URL`(예: `https://overkill-gravy-unnerving.ngrok-free.dev`)과 `FUSION_API_KEY`를 설정합니다. 운영 주소는 HTTPS를 사용합니다.
+
+1. 먼저 영상을 업로드해 프로젝트 또는 영상 버전에 연결합니다.
+2. 프로젝트 편집 권한으로 해당 버전의 `POST .../analysis-jobs`를 호출합니다. 요청 본문 없이 기존 영상이 Fusion으로 전송되고, `202`와 `job.analysisId`가 반환됩니다.
+3. `GET .../analysis-jobs/{jobId}`를 5~10초 간격으로 조회합니다. `succeeded`이면 `GET .../analysis-jobs/{jobId}/result`에서 결과를 받습니다.
+4. 분석 이력에 보관하려면 결과 응답의 `analysis`를 `{"analysis": ...}`에 담아 기존 `PUT .../analysis`로 보냅니다. 별도 필드인 `suppressedEvents`는 보류된 후보를 화면에서 구분해 보여주는 데 사용합니다. `audioTrack`과 `decodeFailedWindowCount`로 음향 근거와 처리 누락 여부를 확인할 수 있습니다.
+
+Fusion 설정이 비어 있거나 작업자가 준비되지 않으면 분석 요청은 `503`을 반환합니다. 분석 작업 ID는 발급된 프로젝트와 영상 버전에서만 조회할 수 있습니다.
 
 AI 분석(Fusion) 결과는 `PUT /api/v1/projects/{projectId}/versions/{versionId}/analysis`에 `{"analysis": <Fusion payload v1.0>}`로 저장합니다. payload에는 영상 파일명·경로·전체 길이를 넣지 않고, 영상은 경로의 영상 버전(업로드 후 만든 버전)으로 연결합니다. 서버는 payload를 스키마대로 검증하고(정의되지 않은 필드는 400, 오류 문구에 문제 필드 위치 포함) 결과와 이벤트마다 서비스 ID를 부여해 저장합니다. payload의 `event_id`(E0001 등)는 재분석마다 다시 매겨지므로 검토 처리에는 서비스 이벤트 ID를 씁니다. 같은 버전에 다시 저장하면 새 결과가 현재 결과가 되고 이전 결과와 검토 기록은 이력으로 남습니다. 저장된 이벤트는 모두 검토 대기(`pending`)로 들어가며, 담당자는 `GET /api/v1/projects/{projectId}/analysis-reviews`에서 후보 구간·점수·음향 근거·전사문을 영상 버전 정보와 함께 보고 `PATCH .../analysis/events/{eventId}`로 `confirmed`·`dismissed`를 기록합니다. payload는 8 MiB까지 받습니다.
 

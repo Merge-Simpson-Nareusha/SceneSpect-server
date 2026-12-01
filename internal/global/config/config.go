@@ -28,6 +28,7 @@ type Config struct {
 	MediaMaxImageBytes                                   int64
 	MediaMaxVideoBytes                                   int64
 	MediaVideoUploadMiBPerSecond                         int64
+	FusionAPIBaseURL, FusionAPIKey                       string
 	OAuth                                                OAuthConfig
 }
 
@@ -64,6 +65,8 @@ func Load() (Config, error) {
 		SMTPUser: os.Getenv("SMTP_USER"), SMTPPassword: os.Getenv("SMTP_PASSWORD"), MailFrom: os.Getenv("MAIL_FROM"),
 		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
 		DiscordPasswordResetChannelID: os.Getenv("DISCORD_PASSWORD_RESET_CHANNEL_ID"),
+		FusionAPIBaseURL:              strings.TrimRight(env("FUSION_API_BASE_URL", ""), "/"),
+		FusionAPIKey:                  os.Getenv("FUSION_API_KEY"),
 		OAuth: OAuthConfig{
 			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
 			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
@@ -133,6 +136,9 @@ func Load() (Config, error) {
 	apiURL, err := url.Parse(c.APIBaseURL)
 	if err != nil || apiURL.Host == "" || apiURL.User != nil || apiURL.RawQuery != "" || apiURL.Fragment != "" || apiURL.Path != "" || (apiURL.Scheme != "http" && apiURL.Scheme != "https") {
 		return c, errors.New("API_BASE_URL must be an exact http(s) origin without a trailing slash")
+	}
+	if err = validateFusionConfig(&c); err != nil {
+		return c, err
 	}
 	if err = validateOAuthConfig(&c.OAuth); err != nil {
 		return c, err
