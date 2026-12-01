@@ -16,7 +16,7 @@ import (
 )
 
 // # HTTP 라우터 구성 기능
-func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.TeamHandler, projectHandler *projecthandler.ProjectHandler, mediaHandler *mediahandler.Handler) *gin.Engine {
+func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.TeamHandler, projectHandler *projecthandler.ProjectHandler, mediaHandler *mediahandler.Handler, fusionAnalysis projecthandler.FusionAnalysisUseCase) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}), gin.Recovery(), authHandler.CORS())
 	r.GET("/healthz", authHandler.Health)
@@ -53,6 +53,7 @@ func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.Te
 
 	teamHandler.Register(api, authRequired)
 	projectHandler.Register(api, authRequired)
+	projecthandler.RegisterFusionAnalysis(api, authRequired, fusionAnalysis)
 	mediaHandler.Register(r, api, authRequired)
 	docs.RegisterRoutes(r)
 
