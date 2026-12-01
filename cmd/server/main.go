@@ -56,7 +56,15 @@ func main() {
 	}
 	defer redisClient.Close()
 
-	sender := buildMailSender(cfg)
+	smtpSender := buildSMTPSender(cfg)
+	var sender mailer.Sender = smtpSender
+	inviteSender := smtpSender.TeamInvitation
+	if cfg.SMTPHost == "console" {
+		inviteSender = nil
+		if cfg.Environment == "development" {
+			sender = mailer.Console{Logger: log.Default(), PasswordResetPageURL: cfg.PasswordResetPageURL}
+		}
+	}
 	if cfg.DiscordBotToken != "" {
 		var signupDiscord interface {
 			Verification(to, code string) error
@@ -70,7 +78,10 @@ func main() {
 		if cfg.DiscordPasswordResetChannelID != "" {
 			resetDiscord = mailer.NewDiscordPasswordReset(cfg.DiscordBotToken, cfg.DiscordPasswordResetChannelID, cfg.PasswordResetPageURL)
 		}
-		sender = mailer.DiscordSignupSender{Fallback: sender, Discord: signupDiscord, PasswordResetDiscord: resetDiscord}
+		sender = mailer.DiscordSignupSender{
+			Fallback: sender, SendEmail: cfg.SMTPHost != "console",
+			Discord: signupDiscord, PasswordResetDiscord: resetDiscord,
+		}
 	}
 	tokenManager := security.TokenManager{Key: cfg.JWTKey, Issuer: cfg.Issuer, Audience: cfg.Audience, TTL: cfg.AccessTTL}
 	authRepository := authrepository.NewPostgresAuthRepository(postgres)
@@ -78,7 +89,7 @@ func main() {
 	authService := authservice.NewAuthService(authRepository, ephemeral, sender, tokenManager, cfg.CodeKey, cfg.BcryptCost, cfg.RefreshTTL)
 	oauthService := authservice.NewOAuthService(authRepository, ephemeral, authService, tokenManager, cfg.RefreshTTL, cfg)
 	authHandler := authhandler.NewHandlerWithOAuth(authService, oauthService, cfg)
-	teamHandler := teamhandler.NewTeamHandler(teamservice.NewTeamService(teamrepository.NewPostgresRepository(postgres)))
+	teamHandler := teamhandler.NewTeamHandler(teamservice.NewTeamService(teamrepository.NewPostgresRepository(postgres), inviteSender, ephemeral.Limit))
 	videoStorage := media.NewVideoStorage(postgres, cfg.MediaVideoUserQuotaBytes)
 	mediaStore, err := media.NewStore(cfg.MediaStorageDir, cfg.MediaMaxImageBytes, cfg.MediaMaxVideoBytes, cfg.JWTKey, videoStorage)
 	if err != nil {
@@ -109,10 +120,7 @@ func main() {
 }
 
 // # 이메일 발송기 구성 기능
-func buildMailSender(cfg config.Config) mailer.Sender {
-	if cfg.Environment == "development" && cfg.SMTPHost == "console" {
-		return mailer.Console{Logger: log.Default(), PasswordResetPageURL: cfg.PasswordResetPageURL}
-	}
+func buildSMTPSender(cfg config.Config) mailer.SMTP {
 	return mailer.SMTP{
 		Host:                 cfg.SMTPHost,
 		Port:                 cfg.SMTPPort,
@@ -120,6 +128,7 @@ func buildMailSender(cfg config.Config) mailer.Sender {
 		Password:             cfg.SMTPPassword,
 		From:                 cfg.MailFrom,
 		PasswordResetPageURL: cfg.PasswordResetPageURL,
+		WebOrigin:            cfg.WebOrigin,
 		AllowInsecure:        cfg.SMTPInsecure,
 	}
 }
