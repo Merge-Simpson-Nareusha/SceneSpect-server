@@ -65,10 +65,12 @@ Google, Kakao, X, Apple OAuth는 선택적으로 사용할 수 있습니다. 사
 
 | 공급자 | 콜백 주소 |
 | --- | --- |
-| Google | `{API_BASE_URL}/api/v1/auth/oauth/google/callback` |
+| Google | `{WEB_ORIGIN}/api/v1/auth/oauth/google/callback`, `{API_BASE_URL}/api/v1/auth/oauth/google/callback` |
 | Kakao | `{API_BASE_URL}/api/v1/auth/oauth/kakao/callback` |
 | X | `{API_BASE_URL}/api/v1/auth/oauth/x/callback` |
 | Apple | `{API_BASE_URL}/api/v1/auth/oauth/apple/callback` (form_post) |
+
+Google 로그인을 웹에서 시작하면 웹 프록시가 원래 요청의 Host를 전달해야 하며, 브라우저는 같은 웹 출처로 돌아옵니다. API 호스트에서 직접 시작하는 경우에는 API 콜백을 사용합니다.
 
 X 계정에서 이메일 주소를 제공하지 않으면 가입 과정에서 이메일 인증을 완료해야 합니다. OAuth 공급자 비밀 값은 저장소에 넣지 말고 환경변수로만 전달합니다. Apple은 `.p8` 개인 키를 Base64로 인코딩해 `OAUTH_APPLE_PRIVATE_KEY_B64`에 설정합니다.
 

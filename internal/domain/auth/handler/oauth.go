@@ -66,7 +66,7 @@ func (h *AuthHandler) beginOAuth(c *gin.Context, link model.OAuthLinkAuthorizati
 			return "", err
 		}
 	}
-	authorizationURL, err := h.oauth.Begin(c.Request.Context(), provider, link, cookie.Value, requestIP(c))
+	authorizationURL, err := h.oauth.Begin(c.Request.Context(), provider, link, cookie.Value, requestIP(c), c.Request.Host)
 	if err != nil {
 		return "", err
 	}

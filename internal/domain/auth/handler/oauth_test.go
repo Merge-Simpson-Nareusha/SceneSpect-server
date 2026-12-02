@@ -16,12 +16,14 @@ import (
 type browserOAuthStub struct {
 	OAuthUseCase
 	startBinding    string
+	startHost       string
 	callbackBinding string
 	callbackCalls   int
 }
 
-func (s *browserOAuthStub) Begin(_ context.Context, _ string, _ model.OAuthLinkAuthorization, binding, _ string) (string, error) {
+func (s *browserOAuthStub) Begin(_ context.Context, _ string, _ model.OAuthLinkAuthorization, binding, _, host string) (string, error) {
 	s.startBinding = binding
+	s.startHost = host
 	return "https://provider.example.test/authorize", nil
 }
 
@@ -51,8 +53,11 @@ func TestOAuthBrowserCookieOnProviderCallbacks(t *testing.T) {
 			router.GET("/oauth/:provider/callback", h.OAuthCallback)
 			router.POST("/oauth/apple/callback", h.AppleOAuthCallback)
 			start := httptest.NewRecorder()
-			router.ServeHTTP(start, httptest.NewRequest(http.MethodGet, "/oauth/"+tt.provider+"/start", nil))
+			router.ServeHTTP(start, httptest.NewRequest(http.MethodGet, "https://web.example.test/oauth/"+tt.provider+"/start", nil))
 			cookies := start.Result().Cookies()
+			if oauth.startHost != "web.example.test" {
+				t.Fatalf("start host = %q", oauth.startHost)
+			}
 			if start.Code != http.StatusFound || len(cookies) != 1 {
 				t.Fatalf("start response = %d, %d cookies", start.Code, len(cookies))
 			}

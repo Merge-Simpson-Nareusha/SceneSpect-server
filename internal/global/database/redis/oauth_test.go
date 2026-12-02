@@ -18,7 +18,7 @@ func TestOAuthStateRequiresMatchingBrowserAndProvider(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.NewString()
 	browser := security.TokenHash("browser-a")
-	want := OAuthState{Provider: "APPLE", UserID: "account-a", BrowserBindingHash: browser}
+	want := OAuthState{Provider: "APPLE", UserID: "account-a", CallbackURL: "https://api.example.test/callback", BrowserBindingHash: browser}
 	if err := e.SaveOAuthState(ctx, id, id, want); err != nil {
 		t.Fatal(err)
 	}
