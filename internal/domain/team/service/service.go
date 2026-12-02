@@ -147,14 +147,23 @@ func (s *TeamService) Reorder(ctx context.Context, userID string, teamIDs []stri
 	if len(teamIDs) == 0 || len(teamIDs) > 100 {
 		return model.ErrInvalid
 	}
-	seen := make(map[string]struct{}, len(teamIDs))
-	for _, id := range teamIDs {
-		if _, exists := seen[id]; exists || strings.TrimSpace(id) == "" {
+	normalized := make([]string, len(teamIDs))
+	seen := make(map[uuid.UUID]struct{}, len(teamIDs))
+	for i, teamID := range teamIDs {
+		if len(teamID) != 36 {
+			return model.ErrInvalid
+		}
+		id, err := uuid.Parse(teamID)
+		if err != nil {
+			return model.ErrInvalid
+		}
+		if _, exists := seen[id]; exists {
 			return model.ErrInvalid
 		}
 		seen[id] = struct{}{}
+		normalized[i] = id.String()
 	}
-	return s.repository.Reorder(ctx, userID, teamIDs)
+	return s.repository.Reorder(ctx, userID, normalized)
 }
 
 func joinCode() (string, error) {
