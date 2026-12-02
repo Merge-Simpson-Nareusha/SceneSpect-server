@@ -23,6 +23,7 @@ const (
 
 type OAuthState struct {
 	Provider           string `json:"provider"`
+	CallbackURL        string `json:"callbackUrl,omitempty"`
 	Verifier           string `json:"verifier"`
 	Nonce              string `json:"nonce"`
 	UserID             string `json:"userId,omitempty"`

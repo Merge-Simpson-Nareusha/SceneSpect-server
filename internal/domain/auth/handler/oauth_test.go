@@ -20,7 +20,7 @@ type browserOAuthStub struct {
 	callbackCalls   int
 }
 
-func (s *browserOAuthStub) Begin(_ context.Context, _ string, _ model.OAuthLinkAuthorization, binding, _ string) (string, error) {
+func (s *browserOAuthStub) Begin(_ context.Context, _ string, _ model.OAuthLinkAuthorization, binding, _, _ string) (string, error) {
 	s.startBinding = binding
 	return "https://provider.example.test/authorize", nil
 }

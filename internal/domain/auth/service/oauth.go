@@ -99,8 +99,9 @@ func NewOAuthService(repo OAuthRepository, cache OAuthCache, emailFlow SignupEma
 		apiBaseURL: cfg.APIBaseURL, webOrigin: cfg.WebOrigin, providers: providers, client: &http.Client{Timeout: 12 * time.Second}}
 }
 
-func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OAuthLinkAuthorization, browserBinding, requestIP string) (string, error) {
-	config, ok := s.providers[strings.ToLower(provider)]
+func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OAuthLinkAuthorization, browserBinding, requestIP, requestHost string) (string, error) {
+	provider = strings.ToLower(provider)
+	config, ok := s.providers[provider]
 	if !ok || config.clientID == "" {
 		return "", model.ErrNotFound
 	}
@@ -111,9 +112,17 @@ func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OA
 	if err != nil {
 		return "", err
 	}
+	callbackOrigin := s.apiBaseURL
+	if provider == "google" {
+		webURL, err := url.Parse(s.webOrigin)
+		if err == nil && webURL.Host != "" && strings.EqualFold(requestHost, webURL.Host) {
+			callbackOrigin = s.webOrigin
+		}
+	}
 	value := redisdb.OAuthState{
 		Provider: config.name, BrowserBindingHash: security.TokenHash(browserBinding),
-		UserID: link.UserID, SessionID: link.SessionID, PasswordVersion: link.PasswordVersion,
+		CallbackURL: callbackOrigin + "/api/v1/auth/oauth/" + provider + "/callback",
+		UserID:      link.UserID, SessionID: link.SessionID, PasswordVersion: link.PasswordVersion,
 	}
 	if config.name == "X" || config.name == "GOOGLE" {
 		value.Verifier, err = security.RandomToken()
@@ -130,7 +139,6 @@ func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OA
 	if err = s.cache.SaveOAuthState(ctx, state, requestIP, value); err != nil {
 		return "", err
 	}
-	callbackURL := s.apiBaseURL + "/api/v1/auth/oauth/" + strings.ToLower(provider) + "/callback"
 	authorizeURL, err := url.Parse(config.authorizeURL)
 	if err != nil {
 		return "", err
@@ -138,7 +146,7 @@ func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OA
 	query := authorizeURL.Query()
 	query.Set("response_type", "code")
 	query.Set("client_id", config.clientID)
-	query.Set("redirect_uri", callbackURL)
+	query.Set("redirect_uri", value.CallbackURL)
 	query.Set("scope", strings.Join(config.scopes, " "))
 	query.Set("state", state)
 	if config.name == "APPLE" {
@@ -167,7 +175,12 @@ func (s *OAuthService) Callback(ctx context.Context, provider, code, rawState, b
 	if err != nil {
 		return model.OAuthCallbackResult{}, model.ErrUnauthorized
 	}
-	identity, err := s.exchange(ctx, provider, config, code, state, s.apiBaseURL+"/api/v1/auth/oauth/"+provider+"/callback")
+	callbackURL := state.CallbackURL
+	if callbackURL == "" {
+		// 배포 직전에 시작한 요청은 기존 API 콜백을 사용합니다.
+		callbackURL = s.apiBaseURL + "/api/v1/auth/oauth/" + provider + "/callback"
+	}
+	identity, err := s.exchange(ctx, provider, config, code, state, callbackURL)
 	if err != nil {
 		return model.OAuthCallbackResult{}, err
 	}
