@@ -3,6 +3,7 @@
 package model
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -15,14 +16,15 @@ import (
 // 예를 들어 Redis가 ErrState를 반환하면 서비스와 HTTP 핸들러가 같은 값을
 // 인식해 각각 "가입 순서 오류"와 적절한 HTTP 상태 코드로 변환할 수 있습니다.
 var (
-	ErrInvalid      = response.ErrInvalid
-	ErrUnauthorized = response.ErrUnauthorized
-	ErrNotFound     = response.ErrNotFound
-	ErrConflict     = response.ErrConflict
-	ErrTerms        = response.ErrTerms
-	ErrState        = response.ErrState
-	ErrCode         = response.ErrCode
-	ErrRateLimit    = response.ErrRateLimit
+	ErrInvalid        = response.ErrInvalid
+	ErrUnauthorized   = response.ErrUnauthorized
+	ErrNotFound       = response.ErrNotFound
+	ErrConflict       = response.ErrConflict
+	ErrTerms          = response.ErrTerms
+	ErrState          = response.ErrState
+	ErrCode           = response.ErrCode
+	ErrRateLimit      = response.ErrRateLimit
+	ErrTeamLeadership = errors.New("팀 리더 권한을 다른 팀원에게 위임한 뒤 탈퇴해 주세요")
 )
 
 // User는 인증 서비스가 조회·생성하는 계정 정보를 나타냅니다.

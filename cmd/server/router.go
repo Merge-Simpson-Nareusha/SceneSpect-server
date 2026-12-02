@@ -40,6 +40,7 @@ func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.Te
 	authRoutes.POST("/account/find", authHandler.AccountFind)
 	authRequired := middleware.Authenticate(authHandler.Authenticator())
 	authRoutes.GET("/me", authRequired, authHandler.Me)
+	authRoutes.DELETE("/me", authRequired, authHandler.WithdrawAccount)
 	authRoutes.PATCH("/me/nickname", authRequired, authHandler.NicknameUpdate)
 	authRoutes.PATCH("/me/profile", authRequired, authHandler.ProfileUpdate)
 	authRoutes.PATCH("/me/theme", authRequired, authHandler.DisplayThemeUpdate)

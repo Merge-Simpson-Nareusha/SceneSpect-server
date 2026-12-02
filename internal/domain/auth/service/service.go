@@ -26,6 +26,7 @@ type AuthRepository interface {
 	RotateRefresh(context.Context, string, security.TokenManager, time.Duration) (model.Tokens, error)
 	ResetPassword(context.Context, string, string, int64) error
 	ChangePassword(context.Context, string, string, int64, string) error
+	WithdrawAccount(context.Context, string, string, int64) error
 	UpdateNickname(context.Context, string, string) (model.User, error)
 	UpdateProfile(context.Context, string, string, string) (model.User, error)
 	UpdateDisplayTheme(context.Context, string, string) (model.User, error)
