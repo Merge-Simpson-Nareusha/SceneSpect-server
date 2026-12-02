@@ -22,6 +22,8 @@ type accountUseCaseStub struct {
 	updateErr        error
 	receivedUserID   string
 	receivedNickname string
+	withdrawnUser    model.User
+	withdrawErr      error
 }
 
 func (s *accountUseCaseStub) Authenticate(context.Context, string) (model.User, error) {
@@ -38,6 +40,11 @@ func (s *accountUseCaseStub) UpdateNickname(_ context.Context, userID, nickname 
 	return s.user, nil
 }
 
+func (s *accountUseCaseStub) WithdrawAccount(_ context.Context, user model.User) error {
+	s.withdrawnUser = user
+	return s.withdrawErr
+}
+
 func newAccountTestRouter(useCase *accountUseCaseStub) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	handler := NewHandler(useCase, config.Config{WebOrigin: "https://app.example"})
@@ -45,6 +52,7 @@ func newAccountTestRouter(useCase *accountUseCaseStub) *gin.Engine {
 	router.Use(handler.CORS())
 	requireAuth := authmiddleware.Authenticate(handler.Authenticator())
 	router.GET("/me", requireAuth, handler.Me)
+	router.DELETE("/me", requireAuth, handler.WithdrawAccount)
 	router.PATCH("/me/nickname", requireAuth, handler.NicknameUpdate)
 	return router
 }
@@ -156,5 +164,46 @@ func TestCORSAllowsNicknamePatch(t *testing.T) {
 	}
 	if methods := recorder.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(methods, "PATCH") {
 		t.Fatalf("CORS methods = %q, want PATCH", methods)
+	}
+}
+
+func TestWithdrawAccountRequiresAuthenticationAndClearsCookieOnlyOnSuccess(t *testing.T) {
+	for _, tt := range []struct {
+		name, token string
+		err         error
+		status      int
+	}{
+		{"unauthenticated", "", nil, http.StatusUnauthorized},
+		{"team leader", "test-token", model.ErrTeamLeadership, http.StatusConflict},
+		{"success", "test-token", nil, http.StatusNoContent},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			user := model.User{ID: "user-id", SessionID: "session-id", PasswordVersion: 1}
+			useCase := &accountUseCaseStub{user: user, withdrawErr: tt.err}
+			router := newAccountTestRouter(useCase)
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodDelete, "/me", nil)
+			if tt.token != "" {
+				request.Header.Set("Authorization", "Bearer "+tt.token)
+			}
+
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != tt.status {
+				t.Fatalf("status = %d, want %d: %s", recorder.Code, tt.status, recorder.Body.String())
+			}
+			if tt.token == "" && useCase.withdrawnUser.ID != "" || tt.token != "" && useCase.withdrawnUser != user {
+				t.Fatalf("unexpected withdrawal principal: %+v", useCase.withdrawnUser)
+			}
+			cookies := recorder.Result().Cookies()
+			if tt.status == http.StatusNoContent {
+				if recorder.Body.Len() != 0 || len(cookies) != 1 || cookies[0].Name != refreshCookie ||
+					cookies[0].MaxAge >= 0 || cookies[0].Path != "/api/v1/auth" {
+					t.Fatal("successful withdrawal did not clear the refresh cookie")
+				}
+			} else if len(cookies) != 0 {
+				t.Fatal("failed withdrawal changed session cookies")
+			}
+		})
 	}
 }
