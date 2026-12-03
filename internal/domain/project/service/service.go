@@ -27,6 +27,16 @@ type Repository interface {
 	AnalysisReviews(context.Context, string, model.AnalysisReviewQuery) ([]model.AnalysisReview, error)
 	Checklist(context.Context, string, string) ([]model.ChecklistItem, error)
 	SaveChecklist(context.Context, string, string, string, []model.ChecklistItem) error
+	Issues(context.Context, string, model.IssueQuery) ([]model.Issue, error)
+	Issue(context.Context, string, string) (model.Issue, error)
+	CreateIssue(context.Context, string, string, string, model.CreateIssue) (model.Issue, error)
+	UpdateIssue(context.Context, string, string, string, model.IssueChange) (model.Issue, error)
+	DeleteIssue(context.Context, string, string) error
+	IssueComments(context.Context, string, string) ([]model.IssueComment, error)
+	IssueComment(context.Context, string, string, string) (model.IssueComment, error)
+	CreateIssueComment(context.Context, string, string, string, string) (model.IssueComment, error)
+	UpdateIssueComment(context.Context, string, string, string, string) (model.IssueComment, error)
+	DeleteIssueComment(context.Context, string, string, string) error
 	ApprovalSettings(context.Context, string, string) (model.ApprovalSettings, error)
 	UpdateApprovalSettings(context.Context, string, string, bool) (model.ApprovalSettings, error)
 	Get(context.Context, string, string) (model.Project, error)
