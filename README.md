@@ -100,6 +100,8 @@ Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named
 
 AI 분석(Fusion) 결과는 `PUT /api/v1/projects/{projectId}/versions/{versionId}/analysis`에 `{"analysis": <Fusion payload v1.0>}`로 저장합니다. payload에는 영상 파일명·경로·전체 길이를 넣지 않고, 영상은 경로의 영상 버전(업로드 후 만든 버전)으로 연결합니다. 서버는 payload를 스키마대로 검증하고(정의되지 않은 필드는 400, 오류 문구에 문제 필드 위치 포함) 결과와 이벤트마다 서비스 ID를 부여해 저장합니다. payload의 `event_id`(E0001 등)는 재분석마다 다시 매겨지므로 검토 처리에는 서비스 이벤트 ID를 씁니다. 같은 버전에 다시 저장하면 새 결과가 현재 결과가 되고 이전 결과와 검토 기록은 이력으로 남습니다. 저장된 이벤트는 모두 검토 대기(`pending`)로 들어가며, 담당자는 `GET /api/v1/projects/{projectId}/analysis-reviews`에서 후보 구간·점수·음향 근거·전사문을 영상 버전 정보와 함께 보고 `PATCH .../analysis/events/{eventId}`로 `confirmed`·`dismissed`를 기록합니다. payload는 8 MiB까지 받습니다.
 
+사용자가 직접 쓰는 이슈와 댓글은 AI 분석 검토와 별개로 저장합니다. 이슈는 영상 버전에 붙으며(`POST /api/v1/projects/{projectId}/versions/{versionId}/issues`), 제목·설명·선택 구간(`startMs`, `endMs`, 밀리초)·상태(`OPEN`, `RESOLVED`)와 작성자를 갖습니다. 목록은 `GET .../versions/{versionId}/issues` 또는 `GET .../projects/{projectId}/issues?versionId=&status=`로 보고, 단건 조회·수정·삭제는 `/api/v1/projects/{projectId}/issues/{issueId}`, 댓글은 그 아래 `/comments`와 `/comments/{commentId}`를 씁니다. 프로젝트를 볼 수 있는 팀원은 이슈와 댓글을 읽고 쓸 수 있고, 이슈는 작성자와 프로젝트 EDITOR·팀장·부팀장이 고치며 작성자와 팀장·부팀장이 지웁니다. 댓글은 작성자만 고치고 작성자와 팀장·부팀장이 지웁니다.
+
 ## 패키지 구조
 
 ```text
