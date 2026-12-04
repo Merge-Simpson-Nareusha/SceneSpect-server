@@ -134,3 +134,5 @@ docker compose config
 분석 결과 저장소 테스트는 빈 PostgreSQL을 `SCENESPECT_TEST_DATABASE_URL`에 지정해야 실행되며(마이그레이션을 적용하므로 운영 DB는 쓰지 않습니다), 없으면 건너뜁니다.
 
 Docker 데몬이 실행 중이면 `docker compose up --build`로 PostgreSQL, Redis, migration과 healthcheck까지 확인할 수 있습니다.
+
+영상 버전 조회·추가·전환과 버전별 이슈·댓글의 요청·응답 예시는 [연동 문서](internal/docs/project-collaboration-api.md)를 참고하세요.
