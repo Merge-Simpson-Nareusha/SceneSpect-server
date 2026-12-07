@@ -8,7 +8,7 @@ import (
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/project/model"
 )
 
-const issueColumns = `i.id,i.project_id,i.version_id,i.title,i.description,i.status,i.start_ms,i.end_ms,
+const issueColumns = `i.id,i.project_id,i.version_id,i.title,i.description,i.status,i.start_ms,i.end_ms,i.position_x,i.position_y,
 	i.created_by,COALESCE(tm.nickname,u.nickname),i.resolved_by,i.resolved_at,
 	(SELECT count(*) FROM project_issue_comments c WHERE c.issue_id=i.id),i.created_at,i.updated_at`
 
@@ -18,11 +18,22 @@ const issueFrom = ` FROM project_issues i
 	LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=i.created_by`
 
 func scanIssue(row pgx.Row) (model.Issue, error) {
+	var x, y *float64
 	var issue model.Issue
 	err := row.Scan(&issue.ID, &issue.ProjectID, &issue.VersionID, &issue.Title, &issue.Description, &issue.Status,
-		&issue.StartMS, &issue.EndMS, &issue.CreatedBy, &issue.AuthorNickname, &issue.ResolvedBy, &issue.ResolvedAt,
+		&issue.StartMS, &issue.EndMS, &x, &y, &issue.CreatedBy, &issue.AuthorNickname, &issue.ResolvedBy, &issue.ResolvedAt,
 		&issue.CommentCount, &issue.CreatedAt, &issue.UpdatedAt)
+	if x != nil && y != nil {
+		issue.Position = &model.IssuePosition{X: *x, Y: *y}
+	}
 	return issue, normalizeError(err)
+}
+
+func issuePositionValues(position *model.IssuePosition) (x, y *float64) {
+	if position == nil {
+		return nil, nil
+	}
+	return &position.X, &position.Y
 }
 
 func (r *PostgresRepository) Issues(ctx context.Context, projectID string, query model.IssueQuery) ([]model.Issue, error) {
@@ -57,11 +68,12 @@ func (r *PostgresRepository) Issue(ctx context.Context, projectID, issueID strin
 }
 
 func (r *PostgresRepository) CreateIssue(ctx context.Context, userID, projectID, versionID string, input model.CreateIssue) (model.Issue, error) {
+	x, y := issuePositionValues(input.Position)
 	var id string
-	err := r.Pool.QueryRow(ctx, `INSERT INTO project_issues(id,project_id,version_id,title,description,start_ms,end_ms,created_by)
-		SELECT gen_random_uuid(),v.project_id,v.id,$3::text,$4::text,$5::bigint,$6::bigint,$7::uuid
+	err := r.Pool.QueryRow(ctx, `INSERT INTO project_issues(id,project_id,version_id,title,description,start_ms,end_ms,created_by,position_x,position_y)
+		SELECT gen_random_uuid(),v.project_id,v.id,$3::text,$4::text,$5::bigint,$6::bigint,$7::uuid,$8::double precision,$9::double precision
 		FROM project_versions v WHERE v.project_id=$1 AND v.id=$2 RETURNING id`,
-		projectID, versionID, input.Title, input.Description, input.StartMS, input.EndMS, userID).Scan(&id)
+		projectID, versionID, input.Title, input.Description, input.StartMS, input.EndMS, userID, x, y).Scan(&id)
 	if err != nil {
 		return model.Issue{}, normalizeError(err)
 	}
@@ -69,13 +81,16 @@ func (r *PostgresRepository) CreateIssue(ctx context.Context, userID, projectID,
 }
 
 func (r *PostgresRepository) UpdateIssue(ctx context.Context, userID, projectID, issueID string, change model.IssueChange) (model.Issue, error) {
+	x, y := issuePositionValues(change.Position.Value)
 	tag, err := r.Pool.Exec(ctx, `UPDATE project_issues SET
 		title=$3,description=$4,status=$5::text,start_ms=$6,end_ms=$7,
+			position_x=CASE WHEN $9::boolean THEN $10::double precision ELSE position_x END,
+			position_y=CASE WHEN $9::boolean THEN $11::double precision ELSE position_y END,
 		resolved_by=CASE WHEN $5::text='RESOLVED' THEN COALESCE(CASE WHEN status='RESOLVED' THEN resolved_by END,$8::uuid) ELSE NULL END,
 		resolved_at=CASE WHEN $5::text='RESOLVED' THEN COALESCE(CASE WHEN status='RESOLVED' THEN resolved_at END,now()) ELSE NULL END,
 		updated_at=now()
 		WHERE project_id=$1 AND id=$2`,
-		projectID, issueID, change.Title, change.Description, string(change.Status), change.StartMS, change.EndMS, userID)
+		projectID, issueID, change.Title, change.Description, string(change.Status), change.StartMS, change.EndMS, userID, change.Position.Set, x, y)
 	if err != nil {
 		return model.Issue{}, normalizeError(err)
 	}

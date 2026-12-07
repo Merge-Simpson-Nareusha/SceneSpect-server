@@ -86,11 +86,14 @@ PUT /api/v1/projects/{projectId}/versions/current에 다음 본문을 보냅니�
   "title": "효과음 크기 조정",
   "description": "이 구간의 효과음을 줄여 주세요.",
   "startMs": 1000,
-  "endMs": 2500
+  "endMs": 2500,
+  "position": { "x": 0.25, "y": 0.6 }
 }
 ```
 
 title은 필수이며 1~200자입니다. description은 최대 8000자입니다. 시각은 밀리초 단위이며 startMs와 endMs는 선택입니다. 한 시점만 표시하려면 startMs만 보냅니다. 구간 끝은 시작 이상이어야 합니다. 현재 구현은 시각을 최대 7일 범위까지 받습니다.
+
+`position`은 실제 영상 영역 기준의 상대 좌표입니다. 왼쪽 위가 `(0, 0)`, 오른쪽 아래가 `(1, 1)`이며, 지정할 때는 두 축을 모두 0 이상 1 이하의 숫자로 보내야 합니다. 등록, 목록, 개별 조회와 수정 응답에 `position`을 포함합니다. 일반 이슈는 등록 시 `position`을 생략할 수 있으며 응답은 `position: null`입니다.
 
 ### 생성·단건·수정 응답
 
@@ -105,6 +108,7 @@ title은 필수이며 1~200자입니다. description은 최대 8000자입니다.
     "status": "OPEN",
     "startMs": 1000,
     "endMs": 2500,
+    "position": { "x": 0.25, "y": 0.6 },
     "createdBy": "550e8400-e29b-41d4-a716-446655440000",
     "authorNickname": "테스트 작성자",
     "resolvedBy": null,
@@ -127,7 +131,7 @@ title은 필수이며 1~200자입니다. description은 최대 8000자입니다.
 }
 ```
 
-상태는 OPEN 또는 RESOLVED입니다. 해결 처리하면 resolvedBy와 resolvedAt이 기록되고 OPEN으로 되돌리면 초기화됩니다. 구간을 지우려면 startMs와 endMs에 null을 보냅니다.
+상태는 OPEN 또는 RESOLVED입니다. 해결 처리하면 resolvedBy와 resolvedAt이 기록되고 OPEN으로 되돌리면 초기화됩니다. 구간을 지우려면 startMs와 endMs에 null을 보냅니다. `position`을 생략하면 기존 좌표를 유지하며, `"position": null`을 보내면 좌표를 지웁니다.
 
 ## 3. 댓글
 
