@@ -35,6 +35,10 @@ func validMultilineText(value string, min, max int) bool {
 	return true
 }
 
+func validIssuePosition(position *model.IssuePosition) bool {
+	return position == nil || (position.X >= 0 && position.X <= 1 && position.Y >= 0 && position.Y <= 1)
+}
+
 func validIssueRange(start, end *int64) bool {
 	if start == nil {
 		return end == nil
@@ -83,7 +87,7 @@ func (s *ProjectService) Issue(ctx context.Context, userID, projectID, issueID s
 func (s *ProjectService) CreateIssue(ctx context.Context, userID, projectID, versionID string, input model.CreateIssue) (model.Issue, error) {
 	input.Title = strings.TrimSpace(input.Title)
 	input.Description = strings.TrimSpace(input.Description)
-	if !validText(input.Title, 1, 200) || !validMultilineText(input.Description, 0, maxIssueDescription) || !validIssueRange(input.StartMS, input.EndMS) {
+	if !validText(input.Title, 1, 200) || !validMultilineText(input.Description, 0, maxIssueDescription) || !validIssueRange(input.StartMS, input.EndMS) || !validIssuePosition(input.Position) {
 		return model.Issue{}, model.ErrInvalid
 	}
 	if _, err := s.issueAccess(ctx, userID, projectID); err != nil {
@@ -111,7 +115,7 @@ func (s *ProjectService) UpdateIssue(ctx context.Context, userID, projectID, iss
 	if current.CreatedBy != userID && level != model.EditorAccess && level != model.ManagerAccess {
 		return model.Issue{}, model.ErrForbidden
 	}
-	change := model.IssueChange{Title: current.Title, Description: current.Description, Status: current.Status, StartMS: current.StartMS, EndMS: current.EndMS}
+	change := model.IssueChange{Title: current.Title, Description: current.Description, Status: current.Status, StartMS: current.StartMS, EndMS: current.EndMS, Position: input.Position}
 	if input.Title != nil {
 		change.Title = strings.TrimSpace(*input.Title)
 	}
@@ -131,7 +135,7 @@ func (s *ProjectService) UpdateIssue(ctx context.Context, userID, projectID, iss
 		change.EndMS = nil
 	}
 	if !validText(change.Title, 1, 200) || !validMultilineText(change.Description, 0, maxIssueDescription) ||
-		!change.Status.Valid() || !validIssueRange(change.StartMS, change.EndMS) {
+		!change.Status.Valid() || !validIssueRange(change.StartMS, change.EndMS) || !validIssuePosition(change.Position.Value) {
 		return model.Issue{}, model.ErrInvalid
 	}
 	return s.repository.UpdateIssue(ctx, userID, projectID, issueID, change)

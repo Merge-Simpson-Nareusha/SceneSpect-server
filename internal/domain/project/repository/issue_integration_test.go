@@ -43,8 +43,10 @@ func TestProjectIssuesAndCommentsPersistWithProjectAccess(t *testing.T) {
 		t.Fatalf("reversed range error = %v, want ErrInvalid", err)
 	}
 
+	position := model.IssuePosition{X: 0, Y: 1}
 	issue, err := projects.CreateIssue(ctx, f.member, f.project, f.version, model.CreateIssue{
-		Title: " 장면 3 소리가 큼 ", Description: "첫째 줄\n둘째 줄", StartMS: int64Ptr(1000), EndMS: int64Ptr(2500),
+		Position: &position,
+		Title:    " 장면 3 소리가 큼 ", Description: "첫째 줄\n둘째 줄", StartMS: int64Ptr(1000), EndMS: int64Ptr(2500),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -55,8 +57,12 @@ func TestProjectIssuesAndCommentsPersistWithProjectAccess(t *testing.T) {
 	}
 
 	// 새로 불러와도 같은 이슈가 보입니다.
+	if issue.Position == nil || *issue.Position != position {
+		t.Fatalf("create issue position = %+v, want %+v", issue.Position, position)
+	}
 	listed, err := projects.Issues(ctx, f.leader, f.project, model.IssueQuery{VersionID: f.version, Status: model.IssueOpen})
-	if err != nil || len(listed) != 1 || listed[0].ID != issue.ID || listed[0].Description != "첫째 줄\n둘째 줄" {
+	if err != nil || len(listed) != 1 || listed[0].ID != issue.ID || listed[0].Description != "첫째 줄\n둘째 줄" ||
+		listed[0].Position == nil || *listed[0].Position != position {
 		t.Fatalf("Issues() = %+v, %v", listed, err)
 	}
 	if resolved, err := projects.Issues(ctx, f.leader, f.project, model.IssueQuery{Status: model.IssueResolved}); err != nil || len(resolved) != 0 {
@@ -91,7 +97,14 @@ func TestProjectIssuesAndCommentsPersistWithProjectAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if leaderIssue.Position != nil {
+		t.Fatalf("ordinary issue position = %+v, want nil", leaderIssue.Position)
+	}
 	newTitle := "바꾼 제목"
+	positionUpdated, err := projects.UpdateIssue(ctx, f.member, f.project, issue.ID, model.UpdateIssue{Title: &newTitle})
+	if err != nil || positionUpdated.Position == nil || *positionUpdated.Position != position {
+		t.Fatalf("title-only update = %+v, %v, want position %+v", positionUpdated, err, position)
+	}
 	if _, err = projects.UpdateIssue(ctx, f.member, f.project, leaderIssue.ID, model.UpdateIssue{Title: &newTitle}); !errors.Is(err, model.ErrForbidden) {
 		t.Fatalf("viewer UpdateIssue error = %v, want ErrForbidden", err)
 	}
