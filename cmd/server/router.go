@@ -1,7 +1,9 @@
 package main
 
 import (
+	"log"
 	"net/http"
+	"runtime/debug"
 
 	"github.com/gin-gonic/gin"
 
@@ -18,7 +20,7 @@ import (
 // # HTTP 라우터 구성 기능
 func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.TeamHandler, projectHandler *projecthandler.ProjectHandler, mediaHandler *mediahandler.Handler) *gin.Engine {
 	r := gin.New()
-	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}), gin.Recovery(), authHandler.CORS())
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}), gin.CustomRecoveryWithWriter(nil, recoverRequest), authHandler.CORS())
 	r.GET("/healthz", authHandler.Health)
 
 	api := r.Group("/api/v1")
@@ -63,4 +65,10 @@ func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.Te
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "scope": "admin"})
 	})
 	return r
+}
+
+// 패닉 로그에서 쿠키와 OAuth 콜백 인자가 노출되지 않도록 라우트 패턴과 스택만 기록합니다.
+func recoverRequest(c *gin.Context, recovered any) {
+	log.Printf("http: recovered %T on %s\n%s", recovered, c.FullPath(), debug.Stack())
+	c.AbortWithStatus(http.StatusInternalServerError)
 }
