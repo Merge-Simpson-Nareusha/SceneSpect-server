@@ -445,8 +445,9 @@ func (u *VideoUploads) removeStaleFiles(now time.Time) (leftovers int) {
 				continue
 			}
 			path := filepath.Join(u.store.directory, name)
-			if info, err := os.Lstat(path); err == nil && now.Sub(info.ModTime()) > u.idleTTL {
-				_ = os.Remove(path)
+			info, err := os.Lstat(path)
+			expired := err == nil && now.Sub(info.ModTime()) > u.idleTTL
+			if expired && removeIfPresent(path) == nil {
 				continue
 			}
 			leftovers++
