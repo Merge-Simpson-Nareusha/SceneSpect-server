@@ -90,13 +90,32 @@ OAuth 계정 연결은 연결을 시작한 로그인 세션이 활성 상태일 
 
 마이그레이션 15 이후 신규 이미지의 사용자별 누적 한도는 512 MiB와 1,024개입니다. 진행 중인 예약과 완료된 파일이 모두 한도에 포함됩니다. 이미지와 영상은 같은 볼륨의 여유 바이트와 파일 슬롯을 확인하며, 한도에 도달하면 `507`로 응답합니다. 완료 이미지의 공개 URL은 유지하고, 만료된 미완료 예약과 임시 파일은 정리합니다.
 
-큰 영상은 분할 업로드를 권장합니다. `POST /api/v1/media/videos/uploads`에 `{"fileName": "clip.mp4", "sizeBytes": 전체 크기}`를 보내면 `uploadId`, `chunkSizeBytes`(8 MiB), `chunkCount`를 받습니다. 영상을 `chunkSizeBytes` 단위로 잘라 `PUT /api/v1/media/videos/uploads/{uploadId}/chunks/{index}`(0부터)에 본문 그대로(`application/octet-stream`, `Content-Length`는 조각 길이) 보내고, 모두 보낸 뒤 `POST /api/v1/media/videos/uploads/{uploadId}/complete`를 호출하면 단일 업로드와 같은 응답(`url` 등)을 받습니다. 조각은 순서와 관계없이 동시에 보낼 수 있지만, 여러 영상을 함께 올릴 때는 영상 하나당 조각을 1개씩 순서대로 보내는 것을 권장합니다. 동시 64개 측정에서 2개씩 보내도 전체 처리량은 늘지 않았고 조각 지연과 서버 메모리만 약 두 배가 됐습니다(서버는 진행 중인 조각 요청마다 메모리를 약 1.5 MB 씁니다). 영상 하나만 올리면서 지연이 큰 망이라면 2개씩 보내 연결 하나의 속도 한계를 넘을 수 있지만, 그 이상은 권장하지 않습니다. 서버는 조각을 받는 즉시 최종 파일의 제 위치에 쓰므로 완료 때 다시 합치는 비용이 없습니다. 업로드를 시작할 때 영상 크기만큼 디스크 자리를 미리 잡으며(Linux), 자리를 잡고 나면 디스크 여유가 전체의 5%(최대 10 GiB) 밑으로 내려가는 경우에는 시작 요청에 `507 Insufficient Storage`로 답합니다. 진행 중인 업로드가 끝나거나 취소되어 공간이 생기면 다시 시작할 수 있습니다. 조각 요청이 몇 초 동안 진행되지 않거나 실패하면 그 조각만 새 연결로 다시 보내면 됩니다(같은 번호는 덮어씁니다). 끊긴 업로드는 `GET /api/v1/media/videos/uploads/{uploadId}`의 `missingChunks`로 남은 조각만 보내 이어 갈 수 있고, `DELETE`로 취소합니다. 1시간 동안 조각이 오지 않거나 시작 후 2시간이 지난 업로드는 만료됩니다. 조각마다 요청이 따로 가므로 프록시의 요청 본문 크기 제한(Cloudflare 무료 플랜 100 MB 등)에도 걸리지 않습니다. 진행 상태는 서버 메모리에 있어, 서버를 여러 대 운영하면 같은 업로드의 요청이 같은 서버로 가야 하고 서버를 재시작하면 진행 중인 업로드는 처음부터 다시 보내야 합니다.
+### 분할 업로드
 
-Docker Compose에서는 파일을 `/app/uploads`에 저장하고 `uploads` named volume에 보존합니다. 이미지 기본 업로드 제한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정할 수 있습니다. 영상 기본 업로드 제한은 2 GiB이며 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 2 GiB까지 조정할 수 있습니다. 영상 업로드 전체 저장 속도는 기본값(`auto`)에서 사용 가능한 CPU 코어당 512 MiB/s로 제한되어 영상 업로드가 CPU의 약 25~50%를 넘지 않습니다. Docker Compose는 앱 컨테이너에 `cpus: 2`를 지정하므로 기본 상한은 1024 MiB/s입니다(서버 코어 수에 맞게 조정하세요). Docker에서 `cpus` 제한을 두면 그 코어 수로 계산하며, `MEDIA_VIDEO_UPLOAD_MIB_PER_SEC`에 MiB/s 값을 직접 넣거나 0으로 해제할 수 있습니다. JPEG·PNG 이미지는 다시 인코딩하지 않고 EXIF·XMP·IPTC·텍스트·주석 등 메타데이터와 파일 끝에 덧붙은 데이터만 제거해 원본 화질 그대로 저장합니다(색 프로필은 유지, 애니메이션 PNG는 첫 이미지만 저장). Cloudflare Tunnel을 경유하는 경우 Cloudflare 측 요청 본문 제한이 별도로 적용될 수 있습니다. 로컬 실행 환경에서는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 영상 업로드 응답은 1시간짜리 서명 URL을 돌려주며, 이 URL은 업로드한 사용자만 프로젝트나 버전에 연결할 수 있습니다. 프로젝트·버전 조회 응답은 프로젝트 접근 권한을 확인한 뒤 별도의 1시간 재생 URL을 발급합니다. 영상 URL은 만료되므로 재생이 거부되면 프로젝트나 버전을 다시 조회해 새 URL을 받아야 합니다. 영상은 `private, no-store`로 제공하며 이미지 캐시 동작은 기존과 같습니다.
+1. `POST /api/v1/media/videos/uploads`에 파일 이름과 전체 바이트 수를 보냅니다. 예를 들어 `{"fileName":"clip.mp4","sizeBytes":16777216}`을 보내면 `201`과 `uploadId`, `chunkSizeBytes`(8 MiB), `chunkCount`를 받습니다.
+2. 파일을 `chunkSizeBytes` 단위로 잘라 `PUT /api/v1/media/videos/uploads/{uploadId}/chunks/{index}`로 보냅니다. 번호는 0부터 시작합니다. 요청 본문에 조각 바이트를 담고 `Content-Type: application/octet-stream`과 실제 조각 길이인 `Content-Length`를 보냅니다. 성공 응답은 `204`입니다.
+3. 요청이 끊기면 `GET /api/v1/media/videos/uploads/{uploadId}`의 `missingChunks`에 있는 조각을 다시 보냅니다. 같은 번호로 보낸 조각은 이전 내용을 덮어씁니다. 업로드를 중단하려면 같은 경로에 `DELETE`를 보냅니다.
+4. 모든 조각을 보낸 뒤 `POST /api/v1/media/videos/uploads/{uploadId}/complete`를 호출합니다. 단일 업로드와 동일하게 `201`과 `url`, `fileName`, `sizeBytes`, `contentType`을 받습니다.
 
-새 영상은 단일·분할 업로드가 같은 사용자별 저장 용량을 사용합니다. 기본 한도는 8 GiB이며 `MEDIA_VIDEO_USER_QUOTA_BYTES`로 조정합니다. 한도에는 진행 중 예약과 완료된 영상이 모두 포함됩니다. 단일 업로드에서 본문 길이를 알 수 없으면 파일 크기 상한만큼 예약하며, 완료 후 실제 크기로 반영합니다. 사용자 한도나 디스크 여유가 부족하면 두 업로드 경로 모두 `507`로 응답합니다. 완료 후 약 2시간이 지난 영상은 프로젝트 또는 버전이 참조하는 동안 보존하며, 참조가 없으면 주기적으로 정리합니다. 여러 서버가 같은 데이터베이스에서 미디어를 처리할 때는 동일한 업로드 볼륨을 공유해야 합니다.
+서버는 받은 조각을 파일의 해당 위치에 직접 씁니다. 조각 순서는 자유이며, 여러 영상을 함께 올릴 때는 영상 하나당 조각 1개부터 전송합니다. 기존 동시 업로드 64개 측정에서 조각을 두 개씩 보내도 전체 처리량은 비슷했고, 조각 지연과 서버 메모리는 약 두 배였습니다. 영상 하나를 지연이 큰 네트워크에서 보낼 때는 두 조각을 동시에 보내는 구성도 비교할 수 있습니다. 프록시가 설정한 요청 본문 상한은 각 조각 요청에 적용됩니다.
 
-이 변경을 배포하기 전에 데이터베이스 마이그레이션 13–16을 적용하세요. 이미 프로젝트에 등록된 기존 영상은 계속 재생됩니다. 이전 버전에서 발급받은 미등록 영상 URL은 다시 업로드해 등록해야 합니다.
+마지막 활동 후 1시간이 지났거나 시작 후 2시간이 지나면 업로드는 정리 대상이 됩니다. 서버는 5분마다 만료된 업로드를 정리합니다. 진행 상태는 업로드를 시작한 서버의 메모리에 있으므로 여러 서버에서 운영할 때는 같은 업로드의 요청을 같은 인스턴스로 보냅니다. 서버를 재시작하면 진행 중이던 업로드는 새로 시작해야 합니다.
+
+### 저장 한도와 재생 URL
+
+Docker Compose는 파일을 `/app/uploads`에 저장하고 `uploads` 볼륨으로 보존합니다. 직접 실행할 때는 `MEDIA_STORAGE_DIR` 경로를 사용합니다. 이미지 요청의 기본 파일 크기 상한은 5 MiB이며 `MEDIA_MAX_IMAGE_BYTES`로 조정합니다. 영상은 `MEDIA_MAX_VIDEO_BYTES`로 1 MiB부터 2 GiB까지 설정할 수 있으며 기본값은 2 GiB입니다.
+
+영상 업로드의 합산 저장 속도는 기본 설정 `auto`에서 Go 런타임이 사용 가능한 CPU 코어당 512 MiB/s입니다. 예를 들어 앱 컨테이너에 CPU 2개를 할당하면 1,024 MiB/s입니다. `MEDIA_VIDEO_UPLOAD_MIB_PER_SEC`에 MiB/s 값을 지정하거나 `0`으로 이 제한을 해제할 수 있습니다.
+
+JPEG·PNG 저장은 원본 화질과 색 프로필을 유지하고 EXIF·XMP·IPTC·텍스트·주석과 파일 끝에 덧붙은 데이터를 제거합니다. 애니메이션 PNG는 첫 이미지를 저장합니다. 영상 업로드 응답에는 업로드한 사용자가 프로젝트나 버전에 연결할 수 있는 1시간짜리 서명 URL이 들어 있습니다. 프로젝트·버전 조회는 접근 권한을 확인한 뒤 별도의 1시간 재생 URL을 발급합니다. 재생 URL이 만료되면 프로젝트나 버전을 다시 조회합니다. 영상 응답의 캐시 정책은 `private, no-store`입니다.
+
+단일·분할 업로드는 진행 중 예약과 완료된 파일을 포함한 사용자별 저장 용량을 공유합니다. 기본 한도는 8 GiB이며 `MEDIA_VIDEO_USER_QUOTA_BYTES`로 조정합니다. 단일 업로드에서 본문 길이를 알 수 없으면 파일 크기 상한만큼 예약하고 완료 후 실제 크기를 반영합니다.
+
+볼륨의 여유 공간에서 기존 미완료 예약과 새 업로드에 필요한 공간을 뺀 뒤, 남은 공간이 전체의 5%와 10 GiB 중 작은 값보다 적으면 `507`로 응답합니다. Linux에서 볼륨이 사전 할당을 지원하면 분할 업로드의 파일 공간을 시작 시점에 확보합니다.
+
+완료 후 약 2시간이 지나면 프로젝트나 버전에서 참조하지 않는 영상을 정리합니다. 같은 PostgreSQL을 사용하는 서버들은 동일한 업로드 볼륨을 공유해야 합니다.
+
+Compose는 앱을 시작하기 전에 마이그레이션을 적용합니다. 이미 프로젝트에 등록된 기존 영상은 계속 재생됩니다. 저장소 마이그레이션(13–16) 이전에 발급받은 미등록 영상 URL은 다시 업로드해 등록합니다.
 
 ## 영상 분석 결과
 
@@ -119,21 +138,44 @@ internal/global/config/        환경 변수 로드와 검증
 internal/global/database/      PostgreSQL 및 Redis 연결·저장
 internal/global/media/         Docker 볼륨 기반 이미지·영상 파일 저장
 internal/global/mailer/        SMTP 및 개발 콘솔 메일 발송
+internal/global/response/      HTTP 오류 응답과 JSON 본문 처리
 internal/global/security/      JWT, 비밀번호, 입력 검증
 migrations/                    PostgreSQL 스키마 migration
 ```
 
+## 운영 점검
+
+Compose 환경에서 아래 명령으로 앱 응답, 컨테이너 상태, CPU·메모리 사용량을 확인합니다. 다른 `APP_PORT`를 설정했다면 `curl` 주소에 해당 포트를 사용합니다.
+
+```sh
+docker compose ps
+curl -fsS http://127.0.0.1:8080/healthz
+docker compose stats --no-stream app postgres redis
+```
+
+`/healthz`는 API가 HTTP 요청에 응답하는지 확인합니다. PostgreSQL·Redis의 healthcheck 상태는 `docker compose ps`에서 확인합니다. 메모리와 응답 시간을 비교할 때는 같은 크기의 데이터와 동시 요청 수를 사용해 부하 전·진행 중·종료 후 사용량과 p95 응답 시간, 오류율을 기록합니다.
+
+Linux 컨테이너에서 메모리 상한을 읽을 수 있으면 서버는 그 값의 약 90%를 Go 런타임의 소프트 메모리 한도로 설정합니다. `GOMEMLIMIT`을 직접 지정하면 그 값을 우선 사용합니다.
+
+| 증상 | 확인할 항목 |
+| --- | --- |
+| 업로드 `404` | 업로드를 시작한 계정과 서버 인스턴스가 동일한지, `expiresAt`이 지났는지 확인합니다. 만료된 업로드는 새로 시작합니다. |
+| 조각 `411` 또는 `408` | `411`은 조각의 `Content-Length`를 확인합니다. `408`은 상태를 조회한 뒤 받지 못한 조각을 다시 보냅니다. |
+| 업로드 `409` | 완료 요청이면 `missingChunks`를 확인합니다. 조각 요청이면 같은 번호를 동시에 재전송 중인지 확인합니다. |
+| 업로드 `429` | 진행 중인 분할 업로드를 완료하거나 취소한 뒤 시작 요청을 다시 보냅니다. |
+| 업로드 `507` | 사용자별 저장 한도와 업로드 볼륨의 여유 공간을 확인합니다. |
+| 영상 재생 `403` | 재생 URL의 만료 시각을 확인하고 프로젝트나 버전을 다시 조회합니다. |
+
 ## 검증
 
 ```sh
-gofmt -w cmd internal
 go build ./...
 go vet ./...
 go test ./...
-docker compose config
+docker compose config --quiet
 ```
 
-분석 결과 저장소 테스트는 빈 PostgreSQL을 `SCENESPECT_TEST_DATABASE_URL`에 지정해야 실행되며(마이그레이션을 적용하므로 운영 DB는 쓰지 않습니다), 없으면 건너뜁니다.
+통합 테스트를 실행할 때는 빈 테스트용 PostgreSQL의 연결 주소를 `SCENESPECT_TEST_DATABASE_URL`에, 테스트용 Redis의 연결 주소를 `TEST_REDIS_URL`에 지정합니다. PostgreSQL 테스트는 해당 데이터베이스에 마이그레이션을 적용합니다. 각 환경 변수가 비어 있으면 해당 저장소 통합 테스트는 건너뜁니다. 데이터 경쟁 검사까지 포함하려면 두 환경 변수를 설정한 뒤 `go test -race -p 1 ./...`를 실행합니다.
 
 Docker 데몬이 실행 중이면 `docker compose up --build`로 PostgreSQL, Redis, migration과 healthcheck까지 확인할 수 있습니다.
 
