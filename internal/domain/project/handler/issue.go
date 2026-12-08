@@ -22,7 +22,7 @@ func (h *ProjectHandler) listIssues(c *gin.Context, versionID string) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"issues": issues})
+	response.StreamJSON(c, http.StatusOK, gin.H{"issues": issues})
 }
 
 // Issues는 프로젝트의 이슈를 모아 보여 줍니다. versionId와 status 쿼리로 좁힐 수 있습니다.
@@ -104,7 +104,7 @@ func (h *ProjectHandler) IssueComments(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"comments": comments})
+	response.StreamJSON(c, http.StatusOK, gin.H{"comments": comments})
 }
 
 func (h *ProjectHandler) CreateIssueComment(c *gin.Context) {
