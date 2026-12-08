@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -262,25 +263,26 @@ func TestNewVideoUploadsRemovesOnlyStaleTemporaryFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale := filepath.Join(store.directory, videoUploadFilePrefix+"stale.tmp")
 	recent := filepath.Join(store.directory, videoUploadFilePrefix+"recent.tmp")
-	for _, path := range []string{stale, recent} {
-		if err := os.WriteFile(path, []byte("x"), 0o640); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(recent, []byte("x"), 0o640); err != nil {
+		t.Fatal(err)
 	}
 	old := time.Now().Add(-2 * videoUploadIdleTTL)
-	if err := os.Chtimes(stale, old, old); err != nil {
-		t.Fatal(err)
+	// 한 배치에서 읽는 수보다 많은 파일을 만들어 다음 배치도 검사합니다.
+	for i := range 300 {
+		stale := filepath.Join(store.directory, fmt.Sprintf("%sstale-%d.tmp", videoUploadFilePrefix, i))
+		if err := os.WriteFile(stale, []byte("x"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(stale, old, old); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := NewVideoUploads(store, testChunkSize); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(stale); !os.IsNotExist(err) {
-		t.Fatalf("stale file err = %v", err)
-	}
-	if _, err := os.Stat(recent); err != nil {
-		t.Fatalf("recent file err = %v", err)
+	if files := temporaryUploadFiles(t, store); len(files) != 1 || files[0] != recent {
+		t.Fatalf("remaining temporary uploads = %v, want [%s]", files, recent)
 	}
 	if _, err := NewVideoUploads(store, testChunkSize+1); err == nil {
 		t.Fatal("unaligned chunk size accepted")
