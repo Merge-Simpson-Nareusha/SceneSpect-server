@@ -350,11 +350,15 @@ func (u *VideoUploads) Abort(owner, id string) error {
 	if err != nil {
 		return err
 	}
+	return u.cancelUpload(upload)
+}
+
+func (u *VideoUploads) cancelUpload(upload *videoUpload) error {
 	if !upload.discard() {
 		return ErrVideoUploadNotFound
 	}
 	u.forget(upload)
-	u.store.cancelVideo(id, upload.path)
+	u.store.cancelVideo(upload.id, upload.path)
 	return nil
 }
 
@@ -412,10 +416,7 @@ func (u *VideoUploads) removeIdle(now time.Time) {
 	}
 	u.mutex.Unlock()
 	for _, upload := range idle {
-		if upload.discard() {
-			u.forget(upload)
-			u.store.cancelVideo(upload.id, upload.path)
-		}
+		_ = u.cancelUpload(upload)
 	}
 }
 
