@@ -95,23 +95,13 @@ func (h *Handler) PutVideoChunk(c *gin.Context) {
 }
 
 func (h *Handler) CompleteVideoUpload(c *gin.Context) {
-	saved, err := h.uploads.Complete(c.Request.Context(), uploadOwner(c), c.Param("uploadId"))
+	owner := uploadOwner(c)
+	saved, err := h.uploads.Complete(c.Request.Context(), owner, c.Param("uploadId"))
 	if err != nil {
 		respondChunkedUploadError(c, err)
 		return
 	}
-	uploadURL, err := h.store.SignUploadURL(saved.URL, uploadOwner(c))
-	if err != nil {
-		_ = h.store.RemoveURL(saved.URL)
-		response.RespondError(c, http.StatusInternalServerError, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{
-		"url":         uploadURL,
-		"fileName":    saved.FileName,
-		"sizeBytes":   saved.Size,
-		"contentType": "video/mp4",
-	})
+	h.respondSavedVideo(c, owner, saved)
 }
 
 func (h *Handler) AbortVideoUpload(c *gin.Context) {
