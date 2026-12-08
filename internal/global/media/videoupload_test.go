@@ -289,6 +289,39 @@ func TestNewVideoUploadsRemovesOnlyStaleTemporaryFiles(t *testing.T) {
 	}
 }
 
+func TestVideoUploadSweepRetriesFailedRemoval(t *testing.T) {
+	uploads, store := newTestVideoUploads(t)
+	path := filepath.Join(store.directory, videoUploadFilePrefix+"stale.tmp")
+	if err := os.Mkdir(path, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(path, "occupied")
+	if err := os.WriteFile(child, nil, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	old := now.Add(-2 * videoUploadIdleTTL)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if leftovers := uploads.removeStaleFiles(now); leftovers != 1 {
+		t.Fatalf("leftovers after removal failure = %d, want 1", leftovers)
+	}
+
+	if err := os.Remove(child); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if leftovers := uploads.removeStaleFiles(now); leftovers != 0 {
+		t.Fatalf("leftovers after retry = %d, want 0", leftovers)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale path after retry: %v, want ErrNotExist", err)
+	}
+}
+
 // fakeDiskSpace는 테스트 동안 디스크 여유를 available바이트(전체 total바이트)로 보이게 합니다.
 func fakeDiskSpace(t *testing.T, available, total uint64) {
 	t.Helper()
