@@ -50,6 +50,7 @@ func (r *callbackOriginRepository) UserByOAuth(context.Context, string, string) 
 func TestGoogleOAuthUsesStartingOriginForTokenExchange(t *testing.T) {
 	const api = "https://api.example.test"
 	const web = "https://web.example.test"
+	const tailnet = "https://home.tailnet.ts.net:8450"
 	const callbackPath = "/api/v1/auth/oauth/google/callback"
 
 	for _, tt := range []struct {
@@ -58,6 +59,9 @@ func TestGoogleOAuthUsesStartingOriginForTokenExchange(t *testing.T) {
 	}{
 		{"web existing account", "web.example.test", web, true, false},
 		{"web new account", "web.example.test", web, false, false},
+		{"tailnet existing account", "home.tailnet.ts.net:8450", tailnet, true, false},
+		{"tailnet new account", "home.tailnet.ts.net:8450", tailnet, false, false},
+		{"tailnet HTTP cannot be an OAuth callback", "home.tailnet.ts.net:39081", api, true, false},
 		{"direct API", "api.example.test", api, true, false},
 		{"unknown request host", "web.example.test.other", api, true, false},
 		{"existing Redis state", "api.example.test", api, true, true},
@@ -83,7 +87,7 @@ func TestGoogleOAuthUsesStartingOriginForTokenExchange(t *testing.T) {
 			tokens := security.TokenManager{Key: []byte("test-key-for-oauth-callback-origin"), Issuer: "test", Audience: "test", TTL: time.Minute}
 			svc := NewOAuthService(repo, cache, nil, tokens, time.Hour, config.Config{
 				APIBaseURL: api, WebOrigin: web,
-				OAuth: config.OAuthConfig{Google: config.OAuthProviderConfig{ClientID: "test-client"}},
+				OAuth: config.OAuthConfig{Google: config.OAuthProviderConfig{ClientID: "test-client"}, GoogleTailnetOrigin: tailnet},
 			})
 			provider := svc.providers["google"]
 			provider.tokenURL = providerServer.URL + "/token"

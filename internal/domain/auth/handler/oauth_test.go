@@ -35,27 +35,29 @@ func (s *browserOAuthStub) Callback(_ context.Context, _, _, _, binding string) 
 
 func TestOAuthBrowserCookieOnProviderCallbacks(t *testing.T) {
 	for _, tt := range []struct {
-		provider, method string
-		sameSite         http.SameSite
+		provider, method, origin string
+		sameSite                 http.SameSite
 	}{
-		{"google", http.MethodGet, http.SameSiteLaxMode},
-		{"apple", http.MethodPost, http.SameSiteNoneMode},
+		{"google", http.MethodGet, "https://web.example.test", http.SameSiteLaxMode},
+		{"google", http.MethodGet, "https://home.tailnet.ts.net:8450", http.SameSiteLaxMode},
+		{"apple", http.MethodPost, "https://web.example.test", http.SameSiteNoneMode},
 	} {
-		t.Run(tt.provider, func(t *testing.T) {
+		t.Run(tt.provider+" "+tt.origin, func(t *testing.T) {
 			oauth := &browserOAuthStub{}
 			h := NewHandlerWithOAuth(nil, oauth, config.Config{
 				APIBaseURL:   "https://api.example.test",
 				WebOrigin:    "https://web.example.test",
 				CookieSecure: true,
+				OAuth:        config.OAuthConfig{GoogleTailnetOrigin: "https://home.tailnet.ts.net:8450"},
 			})
 			router := gin.New()
 			router.GET("/oauth/:provider/start", h.OAuthStart)
 			router.GET("/oauth/:provider/callback", h.OAuthCallback)
 			router.POST("/oauth/apple/callback", h.AppleOAuthCallback)
 			start := httptest.NewRecorder()
-			router.ServeHTTP(start, httptest.NewRequest(http.MethodGet, "https://web.example.test/oauth/"+tt.provider+"/start", nil))
+			router.ServeHTTP(start, httptest.NewRequest(http.MethodGet, tt.origin+"/oauth/"+tt.provider+"/start", nil))
 			cookies := start.Result().Cookies()
-			if oauth.startHost != "web.example.test" {
+			if oauth.startHost != strings.TrimPrefix(tt.origin, "https://") {
 				t.Fatalf("start host = %q", oauth.startHost)
 			}
 			if start.Code != http.StatusFound || len(cookies) != 1 {
@@ -67,7 +69,7 @@ func TestOAuthBrowserCookieOnProviderCallbacks(t *testing.T) {
 			}
 
 			callback := func(withCookie bool) *httptest.ResponseRecorder {
-				path := "/oauth/" + tt.provider + "/callback"
+				path := tt.origin + "/oauth/" + tt.provider + "/callback"
 				req := httptest.NewRequest(tt.method, path+"?code=sample&state=sample", nil)
 				if tt.method == http.MethodPost {
 					req = httptest.NewRequest(tt.method, path, strings.NewReader("code=sample&state=sample"))
@@ -80,10 +82,10 @@ func TestOAuthBrowserCookieOnProviderCallbacks(t *testing.T) {
 				router.ServeHTTP(result, req)
 				return result
 			}
-			if result := callback(false); oauth.callbackCalls != 0 || len(result.Result().Cookies()) != 0 || !strings.Contains(result.Header().Get("Location"), "/oauth/error") {
+			if result := callback(false); oauth.callbackCalls != 0 || len(result.Result().Cookies()) != 0 || !strings.HasPrefix(result.Header().Get("Location"), tt.origin+"/oauth/error") {
 				t.Fatal("callback without browser cookie was accepted")
 			}
-			if result := callback(true); oauth.callbackCalls != 1 || oauth.callbackBinding != oauth.startBinding || !strings.Contains(result.Header().Get("Location"), "/oauth/callback") {
+			if result := callback(true); oauth.callbackCalls != 1 || oauth.callbackBinding != oauth.startBinding || !strings.HasPrefix(result.Header().Get("Location"), tt.origin+"/oauth/callback") {
 				t.Fatal("matching browser callback did not complete")
 			}
 		})
