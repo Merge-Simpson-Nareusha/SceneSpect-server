@@ -15,7 +15,7 @@ type Config struct {
 	Environment, Address, DatabaseURL, RedisURL          string
 	JWTKey, CodeKey                                      []byte
 	Issuer, Audience, WebOrigin, CORSOrigins, APIBaseURL string
-	PasswordResetPageURL                                 string
+	PasswordResetPageURL, TailnetHTTPOrigin              string
 	TrustedProxies                                       []string
 	AccessTTL, RefreshTTL                                time.Duration
 	CookieSecure                                         bool
@@ -58,6 +58,7 @@ func Load() (Config, error) {
 		Environment: env("APP_ENV", "development"), Address: env("HTTP_ADDR", ":8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"),
 		Issuer: "scenespect-api", Audience: "scenespect-web", WebOrigin: webOrigin,
+		TailnetHTTPOrigin:    strings.TrimSpace(os.Getenv("TAILNET_HTTP_ORIGIN")),
 		PasswordResetPageURL: env("PASSWORD_RESET_PAGE_URL", strings.TrimRight(webOrigin, "/")+"/password/reset"),
 		CORSOrigins:          env("CORS_ORIGINS", webOrigin),
 		APIBaseURL:           env("API_BASE_URL", "http://localhost:8080"), MediaStorageDir: env("MEDIA_STORAGE_DIR", "./uploads"),
@@ -137,6 +138,9 @@ func Load() (Config, error) {
 	apiURL, err := url.Parse(c.APIBaseURL)
 	if err != nil || apiURL.Host == "" || apiURL.User != nil || apiURL.RawQuery != "" || apiURL.Fragment != "" || apiURL.Path != "" || (apiURL.Scheme != "http" && apiURL.Scheme != "https") {
 		return c, errors.New("API_BASE_URL must be an exact http(s) origin without a trailing slash")
+	}
+	if c.TailnetHTTPOrigin != "" && !validTailnetHTTPOrigin(c.TailnetHTTPOrigin) {
+		return c, errors.New("TAILNET_HTTP_ORIGIN must be an exact HTTP .ts.net origin with a port")
 	}
 	if err = validateOAuthConfig(&c.OAuth); err != nil {
 		return c, err

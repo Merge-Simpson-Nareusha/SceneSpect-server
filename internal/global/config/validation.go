@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -108,6 +109,16 @@ func corsOriginsAreHTTPS(raw string) bool {
 		}
 	}
 	return true
+}
+
+func validTailnetHTTPOrigin(raw string) bool {
+	origin, err := url.Parse(raw)
+	if err != nil || origin.Scheme != "http" || !strings.HasSuffix(strings.ToLower(origin.Hostname()), ".ts.net") ||
+		origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || strings.Contains(raw, "#") {
+		return false
+	}
+	port, err := strconv.ParseUint(origin.Port(), 10, 16)
+	return err == nil && port > 0
 }
 
 func validateOAuthConfig(config *OAuthConfig) error {

@@ -31,7 +31,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 // # 토큰 재발급 요청 처리 기능
 func (h *AuthHandler) Refresh(c *gin.Context) {
-	raw, err := c.Cookie(refreshCookie)
+	raw, err := c.Cookie(h.sessionCookie(c).Name)
 	if err != nil || raw == "" || len(raw) > 256 {
 		h.clearRefreshCookie(c)
 		respondError(c, http.StatusUnauthorized, model.ErrUnauthorized)
@@ -49,7 +49,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 
 // # 로그아웃 요청 처리 기능
 func (h *AuthHandler) Logout(c *gin.Context) {
-	if raw, err := c.Cookie(refreshCookie); err == nil && raw != "" {
+	if raw, err := c.Cookie(h.sessionCookie(c).Name); err == nil && raw != "" {
 		if err := h.service.Logout(c.Request.Context(), raw); err != nil {
 			respondError(c, statusFor(err), err)
 			return
