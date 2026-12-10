@@ -45,11 +45,10 @@ type OAuthAppleConfig struct {
 }
 
 type OAuthConfig struct {
-	Google              OAuthProviderConfig
-	GoogleTailnetOrigin string
-	Kakao               OAuthProviderConfig
-	X                   OAuthProviderConfig
-	Apple               OAuthAppleConfig
+	Google OAuthProviderConfig
+	Kakao  OAuthProviderConfig
+	X      OAuthProviderConfig
+	Apple  OAuthAppleConfig
 }
 
 // # 환경 설정 로드 기능
@@ -68,11 +67,10 @@ func Load() (Config, error) {
 		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
 		DiscordPasswordResetChannelID: os.Getenv("DISCORD_PASSWORD_RESET_CHANNEL_ID"),
 		OAuth: OAuthConfig{
-			Google:              OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
-			GoogleTailnetOrigin: strings.TrimSpace(os.Getenv("OAUTH_GOOGLE_TAILNET_ORIGIN")),
-			Kakao:               OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
-			X:                   OAuthProviderConfig{ClientID: os.Getenv("OAUTH_X_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_X_CLIENT_SECRET")},
-			Apple:               OAuthAppleConfig{ClientID: os.Getenv("OAUTH_APPLE_CLIENT_ID"), TeamID: os.Getenv("OAUTH_APPLE_TEAM_ID"), KeyID: os.Getenv("OAUTH_APPLE_KEY_ID")},
+			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
+			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
+			X:      OAuthProviderConfig{ClientID: os.Getenv("OAUTH_X_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_X_CLIENT_SECRET")},
+			Apple:  OAuthAppleConfig{ClientID: os.Getenv("OAUTH_APPLE_CLIENT_ID"), TeamID: os.Getenv("OAUTH_APPLE_TEAM_ID"), KeyID: os.Getenv("OAUTH_APPLE_KEY_ID")},
 		},
 	}
 	var err error
@@ -141,7 +139,7 @@ func Load() (Config, error) {
 	if err != nil || apiURL.Host == "" || apiURL.User != nil || apiURL.RawQuery != "" || apiURL.Fragment != "" || apiURL.Path != "" || (apiURL.Scheme != "http" && apiURL.Scheme != "https") {
 		return c, errors.New("API_BASE_URL must be an exact http(s) origin without a trailing slash")
 	}
-	if c.TailnetHTTPOrigin != "" && !validTailnetOrigin(c.TailnetHTTPOrigin, "http") {
+	if c.TailnetHTTPOrigin != "" && !validTailnetHTTPOrigin(c.TailnetHTTPOrigin) {
 		return c, errors.New("TAILNET_HTTP_ORIGIN must be an exact HTTP .ts.net origin with a port")
 	}
 	if err = validateOAuthConfig(&c.OAuth); err != nil {

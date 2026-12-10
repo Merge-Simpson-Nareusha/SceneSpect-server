@@ -53,15 +53,14 @@ type OAuthUseCase interface {
 
 // AuthHandler는 인증 요청을 service에 전달하고 JSON 응답과 쿠키를 구성합니다.
 type AuthHandler struct {
-	service             UseCase
-	oauth               OAuthUseCase
-	cookieSecure        bool
-	tailnetHTTPHost     string
-	tailnetHTTPOrigin   string
-	webOrigin           string
-	googleTailnetOrigin string
-	corsOrigins         map[string]struct{}
-	apiBaseURL          string
+	service           UseCase
+	oauth             OAuthUseCase
+	cookieSecure      bool
+	tailnetHTTPHost   string
+	tailnetHTTPOrigin string
+	webOrigin         string
+	corsOrigins       map[string]struct{}
+	apiBaseURL        string
 }
 
 // # 인증 핸들러 생성 기능
@@ -71,15 +70,14 @@ func NewHandler(authService UseCase, cfg config.Config) *AuthHandler {
 
 func NewHandlerWithOAuth(authService UseCase, oauthService OAuthUseCase, cfg config.Config) *AuthHandler {
 	return &AuthHandler{
-		service:             authService,
-		oauth:               oauthService,
-		cookieSecure:        cfg.CookieSecure,
-		tailnetHTTPHost:     strings.TrimPrefix(cfg.TailnetHTTPOrigin, "http://"),
-		tailnetHTTPOrigin:   cfg.TailnetHTTPOrigin,
-		webOrigin:           cfg.WebOrigin,
-		googleTailnetOrigin: cfg.OAuth.GoogleTailnetOrigin,
-		corsOrigins:         parseCORSOrigins(cfg.CORSOrigins, cfg.WebOrigin),
-		apiBaseURL:          cfg.APIBaseURL,
+		service:           authService,
+		oauth:             oauthService,
+		cookieSecure:      cfg.CookieSecure,
+		tailnetHTTPHost:   strings.TrimPrefix(cfg.TailnetHTTPOrigin, "http://"),
+		tailnetHTTPOrigin: cfg.TailnetHTTPOrigin,
+		webOrigin:         cfg.WebOrigin,
+		corsOrigins:       parseCORSOrigins(cfg.CORSOrigins, cfg.WebOrigin),
+		apiBaseURL:        cfg.APIBaseURL,
 	}
 }
 
@@ -101,7 +99,7 @@ func (h *AuthHandler) CORS() gin.HandlerFunc {
 		apiOrigin := origin != "" && origin == h.apiBaseURL
 		_, configuredWebOrigin := h.corsOrigins[origin]
 		tailnetHTTPOrigin := origin != "" && origin == h.tailnetHTTPOrigin && h.isTailnetHTTP(c)
-		webOrigin := configuredWebOrigin || tailnetHTTPOrigin || (origin != "" && (origin == h.webOrigin || origin == h.googleTailnetOrigin))
+		webOrigin := configuredWebOrigin || tailnetHTTPOrigin || (origin != "" && origin == h.webOrigin)
 		if origin != "" && !webOrigin && !apiOrigin && !oauthCallback {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "origin is not allowed"})
 			return

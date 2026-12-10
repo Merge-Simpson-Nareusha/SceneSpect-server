@@ -109,12 +109,6 @@ func (h *AuthHandler) AppleOAuthCallback(c *gin.Context) {
 }
 
 func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
-	webOrigin := h.webOrigin
-	if provider == "google" {
-		if tailnetURL, err := url.Parse(h.googleTailnetOrigin); err == nil && tailnetURL.Host != "" && strings.EqualFold(c.Request.Host, tailnetURL.Host) {
-			webOrigin = h.googleTailnetOrigin
-		}
-	}
 	if c.Request.Method == http.MethodPost {
 		if err := c.Request.ParseForm(); err != nil {
 			response.RespondError(c, http.StatusBadRequest, model.ErrInvalid)
@@ -122,13 +116,13 @@ func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
 		}
 	}
 	if c.Request.FormValue("error") != "" {
-		c.Redirect(http.StatusSeeOther, webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=denied")
+		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=denied")
 		return
 	}
 	browserCookie := h.oauthBrowserCookie(c, provider)
 	browserBinding := browserCookie.Value
 	if browserBinding == "" {
-		c.Redirect(http.StatusSeeOther, webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=invalid_response")
+		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=invalid_response")
 		return
 	}
 	result, err := h.oauth.Callback(c.Request.Context(), provider, c.Request.FormValue("code"), c.Request.FormValue("state"), browserBinding)
@@ -137,14 +131,14 @@ func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
 			respondError(c, statusFor(err), err)
 			return
 		}
-		c.Redirect(http.StatusSeeOther, webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=invalid_response")
+		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/error?provider="+url.QueryEscape(provider)+"&reason=invalid_response")
 		return
 	}
 	if result.Tokens != nil {
 		h.setRefreshCookie(c, result.Tokens.RefreshToken, result.Tokens.RefreshExpiresAt)
 	}
 	if result.Tokens != nil || result.Linked {
-		c.Redirect(http.StatusSeeOther, webOrigin+"/oauth/callback?provider="+url.QueryEscape(provider))
+		c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/callback?provider="+url.QueryEscape(provider))
 		return
 	}
 	// URL에는 가입 식별자만 두고 자격 증명은 발급 브라우저의 HttpOnly 쿠키에 유지합니다.
@@ -155,7 +149,7 @@ func (h *AuthHandler) oauthCallback(c *gin.Context, provider string) {
 	query := url.Values{}
 	query.Set("oauthSessionId", result.SignupSessionID)
 	query.Set("emailRequired", map[bool]string{true: "true", false: "false"}[result.EmailRequired])
-	c.Redirect(http.StatusSeeOther, webOrigin+"/oauth/complete?"+query.Encode())
+	c.Redirect(http.StatusSeeOther, h.webOrigin+"/oauth/complete?"+query.Encode())
 }
 
 func (h *AuthHandler) oauthSignupCookies(c *gin.Context) model.OAuthBrowserBindings {
