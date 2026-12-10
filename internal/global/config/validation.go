@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -110,7 +111,23 @@ func corsOriginsAreHTTPS(raw string) bool {
 	return true
 }
 
+func validTailnetOrigin(raw, scheme string) bool {
+	origin, err := url.Parse(raw)
+	if err != nil || origin.Scheme != scheme || !strings.HasSuffix(strings.ToLower(origin.Hostname()), ".ts.net") ||
+		origin.User != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || strings.Contains(raw, "#") {
+		return false
+	}
+	if origin.Port() == "" {
+		return scheme == "https" && !strings.HasSuffix(origin.Host, ":")
+	}
+	port, err := strconv.ParseUint(origin.Port(), 10, 16)
+	return err == nil && port > 0
+}
+
 func validateOAuthConfig(config *OAuthConfig) error {
+	if config.GoogleTailnetOrigin != "" && !validTailnetOrigin(config.GoogleTailnetOrigin, "https") {
+		return errors.New("OAUTH_GOOGLE_TAILNET_ORIGIN must be an exact HTTPS .ts.net origin")
+	}
 	if (config.Google.ClientID == "") != (config.Google.ClientSecret == "") {
 		return errors.New("OAUTH_GOOGLE_CLIENT_ID and OAUTH_GOOGLE_CLIENT_SECRET must be configured together")
 	}

@@ -15,7 +15,7 @@ type Config struct {
 	Environment, Address, DatabaseURL, RedisURL          string
 	JWTKey, CodeKey                                      []byte
 	Issuer, Audience, WebOrigin, CORSOrigins, APIBaseURL string
-	PasswordResetPageURL                                 string
+	PasswordResetPageURL, TailnetHTTPOrigin              string
 	TrustedProxies                                       []string
 	AccessTTL, RefreshTTL                                time.Duration
 	CookieSecure                                         bool
@@ -45,10 +45,11 @@ type OAuthAppleConfig struct {
 }
 
 type OAuthConfig struct {
-	Google OAuthProviderConfig
-	Kakao  OAuthProviderConfig
-	X      OAuthProviderConfig
-	Apple  OAuthAppleConfig
+	Google              OAuthProviderConfig
+	GoogleTailnetOrigin string
+	Kakao               OAuthProviderConfig
+	X                   OAuthProviderConfig
+	Apple               OAuthAppleConfig
 }
 
 // # 환경 설정 로드 기능
@@ -58,6 +59,7 @@ func Load() (Config, error) {
 		Environment: env("APP_ENV", "development"), Address: env("HTTP_ADDR", ":8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"), RedisURL: os.Getenv("REDIS_URL"),
 		Issuer: "scenespect-api", Audience: "scenespect-web", WebOrigin: webOrigin,
+		TailnetHTTPOrigin:    strings.TrimSpace(os.Getenv("TAILNET_HTTP_ORIGIN")),
 		PasswordResetPageURL: env("PASSWORD_RESET_PAGE_URL", strings.TrimRight(webOrigin, "/")+"/password/reset"),
 		CORSOrigins:          env("CORS_ORIGINS", webOrigin),
 		APIBaseURL:           env("API_BASE_URL", "http://localhost:8080"), MediaStorageDir: env("MEDIA_STORAGE_DIR", "./uploads"),
@@ -66,10 +68,11 @@ func Load() (Config, error) {
 		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
 		DiscordPasswordResetChannelID: os.Getenv("DISCORD_PASSWORD_RESET_CHANNEL_ID"),
 		OAuth: OAuthConfig{
-			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
-			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
-			X:      OAuthProviderConfig{ClientID: os.Getenv("OAUTH_X_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_X_CLIENT_SECRET")},
-			Apple:  OAuthAppleConfig{ClientID: os.Getenv("OAUTH_APPLE_CLIENT_ID"), TeamID: os.Getenv("OAUTH_APPLE_TEAM_ID"), KeyID: os.Getenv("OAUTH_APPLE_KEY_ID")},
+			Google:              OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
+			GoogleTailnetOrigin: strings.TrimSpace(os.Getenv("OAUTH_GOOGLE_TAILNET_ORIGIN")),
+			Kakao:               OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
+			X:                   OAuthProviderConfig{ClientID: os.Getenv("OAUTH_X_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_X_CLIENT_SECRET")},
+			Apple:               OAuthAppleConfig{ClientID: os.Getenv("OAUTH_APPLE_CLIENT_ID"), TeamID: os.Getenv("OAUTH_APPLE_TEAM_ID"), KeyID: os.Getenv("OAUTH_APPLE_KEY_ID")},
 		},
 	}
 	var err error
@@ -137,6 +140,9 @@ func Load() (Config, error) {
 	apiURL, err := url.Parse(c.APIBaseURL)
 	if err != nil || apiURL.Host == "" || apiURL.User != nil || apiURL.RawQuery != "" || apiURL.Fragment != "" || apiURL.Path != "" || (apiURL.Scheme != "http" && apiURL.Scheme != "https") {
 		return c, errors.New("API_BASE_URL must be an exact http(s) origin without a trailing slash")
+	}
+	if c.TailnetHTTPOrigin != "" && !validTailnetOrigin(c.TailnetHTTPOrigin, "http") {
+		return c, errors.New("TAILNET_HTTP_ORIGIN must be an exact HTTP .ts.net origin with a port")
 	}
 	if err = validateOAuthConfig(&c.OAuth); err != nil {
 		return c, err

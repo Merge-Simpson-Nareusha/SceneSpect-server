@@ -54,15 +54,16 @@ type SignupEmailFlow interface {
 }
 
 type OAuthService struct {
-	repository OAuthRepository
-	cache      OAuthCache
-	emailFlow  SignupEmailFlow
-	tokens     security.TokenManager
-	refreshTTL time.Duration
-	apiBaseURL string
-	webOrigin  string
-	providers  map[string]providerConfig
-	client     *http.Client
+	repository          OAuthRepository
+	cache               OAuthCache
+	emailFlow           SignupEmailFlow
+	tokens              security.TokenManager
+	refreshTTL          time.Duration
+	apiBaseURL          string
+	webOrigin           string
+	googleTailnetOrigin string
+	providers           map[string]providerConfig
+	client              *http.Client
 }
 
 type providerConfig struct {
@@ -96,7 +97,7 @@ func NewOAuthService(repo OAuthRepository, cache OAuthCache, emailFlow SignupEma
 			scopes: []string{"email", "name"}, apple: cfg.OAuth.Apple},
 	}
 	return &OAuthService{repository: repo, cache: cache, emailFlow: emailFlow, tokens: tokens, refreshTTL: refreshTTL,
-		apiBaseURL: cfg.APIBaseURL, webOrigin: cfg.WebOrigin, providers: providers, client: &http.Client{Timeout: 12 * time.Second}}
+		apiBaseURL: cfg.APIBaseURL, webOrigin: cfg.WebOrigin, googleTailnetOrigin: cfg.OAuth.GoogleTailnetOrigin, providers: providers, client: &http.Client{Timeout: 12 * time.Second}}
 }
 
 func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OAuthLinkAuthorization, browserBinding, requestIP, requestHost string) (string, error) {
@@ -114,9 +115,12 @@ func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OA
 	}
 	callbackOrigin := s.apiBaseURL
 	if provider == "google" {
-		webURL, err := url.Parse(s.webOrigin)
-		if err == nil && webURL.Host != "" && strings.EqualFold(requestHost, webURL.Host) {
-			callbackOrigin = s.webOrigin
+		for _, origin := range []string{s.webOrigin, s.googleTailnetOrigin} {
+			webURL, err := url.Parse(origin)
+			if err == nil && webURL.Host != "" && strings.EqualFold(requestHost, webURL.Host) {
+				callbackOrigin = origin
+				break
+			}
 		}
 	}
 	value := redisdb.OAuthState{
