@@ -16,7 +16,7 @@ import (
 //
 // 큰 영상을 요청 하나로 보내면 연결이 한 번 멈추거나 끊기는 순간 처음부터 다시 보내야 합니다.
 // macOS Docker Desktop 포트 전달에서는 동시 업로드 64개 중 1~4개가 몇 분씩 멈췄고, 이 몇 개가
-// 전체 p95를 수백 초로 끌어올렸습니다. 분할 업로드는 영상을 조각(기본 8MB)으로 나눠 조각마다 따로
+// 전체 p95를 수백 초로 끌어올렸습니다. 분할 업로드는 영상을 조각(기본 16 MiB)으로 나눠 조각마다 따로
 // 요청합니다. 조각 하나가 멈추면 클라이언트는 그 조각만 새 연결로 다시 보내면 되고(잃는 양은 최대
 // 조각 하나), 한 영상의 조각 여러 개를 동시에 보내 연결 하나의 속도 한계(수신 창 ÷ RTT)도 넘을 수 있습니다.
 //
@@ -50,9 +50,9 @@ var (
 )
 
 const (
-	// DefaultVideoChunkBytes는 조각 크기입니다. 멈춘 조각을 다시 보낼 때 잃는 양(8MB)과 조각마다 드는
+	// DefaultVideoChunkBytes는 조각 크기입니다. 멈춘 조각을 다시 보낼 때 잃는 양(16 MiB)과 조각마다 드는
 	// 요청·인증 비용(256MB 영상이면 32번) 사이에서 정했습니다. O_DIRECT 정렬을 위해 4KB의 배수여야 합니다.
-	DefaultVideoChunkBytes = 8 << 20
+	DefaultVideoChunkBytes = 16 << 20
 	// videoUploadIdleTTL 동안 조각이 하나도 오지 않은 업로드는 버리고 임시 파일을 지웁니다.
 	videoUploadIdleTTL     = time.Hour
 	videoUploadSweepPeriod = 5 * time.Minute

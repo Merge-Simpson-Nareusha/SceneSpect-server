@@ -4336,7 +4336,7 @@ components:
         uploadId: { type: string, format: uuid }
         fileName: { type: string, maxLength: 255 }
         sizeBytes: { type: integer, format: int64 }
-        chunkSizeBytes: { type: integer, format: int64, example: 8388608, description: 기본 조각 크기 8 MiB }
+        chunkSizeBytes: { type: integer, format: int64, example: 16777216, description: 기본 조각 크기 16 MiB }
         chunkCount: { type: integer, minimum: 1 }
         missingChunks: { type: array, items: { type: integer, minimum: 0 }, description: 아직 저장되지 않은 조각 인덱스. 0부터 시작 }
         expiresAt: { type: string, format: date-time }

@@ -92,7 +92,7 @@ OAuth 계정 연결은 연결을 시작한 로그인 세션이 활성 상태일 
 
 ### 분할 업로드
 
-1. `POST /api/v1/media/videos/uploads`에 파일 이름과 전체 바이트 수를 보냅니다. 예를 들어 `{"fileName":"clip.mp4","sizeBytes":16777216}`을 보내면 `201`과 `uploadId`, `chunkSizeBytes`(8 MiB), `chunkCount`를 받습니다.
+1. `POST /api/v1/media/videos/uploads`에 파일 이름과 전체 바이트 수를 보냅니다. 예를 들어 `{"fileName":"clip.mp4","sizeBytes":16777216}`을 보내면 `201`과 `uploadId`, `chunkSizeBytes`(16 MiB), `chunkCount`를 받습니다.
 2. 파일을 `chunkSizeBytes` 단위로 잘라 `PUT /api/v1/media/videos/uploads/{uploadId}/chunks/{index}`로 보냅니다. 번호는 0부터 시작합니다. 요청 본문에 조각 바이트를 담고 `Content-Type: application/octet-stream`과 실제 조각 길이인 `Content-Length`를 보냅니다. 성공 응답은 `204`입니다.
 3. 요청이 끊기면 `GET /api/v1/media/videos/uploads/{uploadId}`의 `missingChunks`에 있는 조각을 다시 보냅니다. 같은 번호로 보낸 조각은 이전 내용을 덮어씁니다. 업로드를 중단하려면 같은 경로에 `DELETE`를 보냅니다.
 4. 모든 조각을 보낸 뒤 `POST /api/v1/media/videos/uploads/{uploadId}/complete`를 호출합니다. 단일 업로드와 동일하게 `201`과 `url`, `fileName`, `sizeBytes`, `contentType`을 받습니다.
