@@ -51,7 +51,7 @@ var (
 
 const (
 	// DefaultVideoChunkBytes는 조각 크기입니다. 멈춘 조각을 다시 보낼 때 잃는 양(16 MiB)과 조각마다 드는
-	// 요청·인증 비용(256MB 영상이면 32번) 사이에서 정했습니다. O_DIRECT 정렬을 위해 4KB의 배수여야 합니다.
+	// 요청·인증 비용(256 MiB 영상이면 16번) 사이에서 정했습니다. O_DIRECT 정렬을 위해 4KB의 배수여야 합니다.
 	DefaultVideoChunkBytes = 16 << 20
 	// videoUploadIdleTTL 동안 조각이 하나도 오지 않은 업로드는 버리고 임시 파일을 지웁니다.
 	videoUploadIdleTTL     = time.Hour
