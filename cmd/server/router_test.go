@@ -29,7 +29,7 @@ func TestRouterRecoveryKeepsCredentialsOutOfLogs(t *testing.T) {
 		log.SetOutput(previousLogWriter)
 	})
 
-	router := newRouter(authhandler.NewHandler(nil, config.Config{}), &teamhandler.TeamHandler{}, &projecthandler.ProjectHandler{}, &mediahandler.Handler{})
+	router := newRouter(authhandler.NewHandler(nil, config.Config{}), &teamhandler.TeamHandler{}, &projecthandler.ProjectHandler{}, &mediahandler.Handler{}, nil)
 	router.GET("/panic/:id", func(_ *gin.Context) { panic("private-panic-value") })
 
 	request := httptest.NewRequest(http.MethodGet, "/panic/example?code=private-query-value", nil)
