@@ -120,18 +120,34 @@ func (r *PostgresAuthRepository) WithdrawAccount(ctx context.Context, userID, se
 		return model.ErrUnauthorized
 	}
 
-	// 동시 가입 승인이 끝난 뒤 멤버십을 정리하고, 리더 멤버십이 있으면 전체를 롤백합니다.
+	// 동시 가입 승인과 역할 변경이 끝난 뒤 현재 멤버십을 정리합니다.
 	if _, err = tx.Exec(ctx, `DELETE FROM team_join_requests WHERE user_id=$1`, userID); err != nil {
 		return err
 	}
-	var leadsTeam bool
-	if err = tx.QueryRow(ctx, `WITH removed AS (
-		DELETE FROM team_members WHERE user_id=$1 RETURNING role
-	) SELECT EXISTS(SELECT 1 FROM removed WHERE role='LEADER')`, userID).Scan(&leadsTeam); err != nil {
+	rows, err := tx.Query(ctx, `WITH removed AS (
+		DELETE FROM team_members WHERE user_id=$1 RETURNING team_id,role
+	) SELECT team_id::text FROM removed WHERE role='LEADER'`, userID)
+	if err != nil {
 		return err
 	}
-	if leadsTeam {
-		return model.ErrTeamLeadership
+	ledTeams, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(ledTeams) > 0 {
+		// 초대 수락과 잠금을 공유합니다. 먼저 수락된 초대의 멤버십은 다음 조회에서 확인합니다.
+		if _, err = tx.Exec(ctx, `DELETE FROM team_invitations
+			WHERE team_id=ANY($1::uuid[]) AND accepted_at IS NULL`, ledTeams); err != nil {
+			return err
+		}
+		var membersRemain bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members
+			WHERE team_id=ANY($1::uuid[]))`, ledTeams).Scan(&membersRemain); err != nil {
+			return err
+		}
+		if membersRemain {
+			return model.ErrTeamLeadership
+		}
 	}
 
 	for _, query := range []string{
