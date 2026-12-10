@@ -47,7 +47,7 @@ func (r *PostgresAuthRepository) UserByID(ctx context.Context, id string) (model
 // # 사용자 닉네임 저장 기능
 func (r *PostgresAuthRepository) UpdateNickname(ctx context.Context, userID, nickname string) (model.User, error) {
 	var current model.User
-	err := r.Pool.QueryRow(ctx, `UPDATE users SET nickname=$1,updated_at=now() WHERE id=$2 RETURNING id,email,username,nickname,COALESCE(avatar_url,''),display_theme,COALESCE(password_hash,''),password_version,email_verified,role,status,created_at`, nickname, userID).
+	err := r.Pool.QueryRow(ctx, `UPDATE users SET nickname=$1,updated_at=now() WHERE id=$2 AND status='ACTIVE' RETURNING id,email,username,nickname,COALESCE(avatar_url,''),display_theme,COALESCE(password_hash,''),password_version,email_verified,role,status,created_at`, nickname, userID).
 		Scan(&current.ID, &current.Email, &current.Username, &current.Nickname, &current.AvatarURL, &current.DisplayTheme, &current.PasswordHash, &current.PasswordVersion, &current.EmailVerified, &current.Role, &current.Status, &current.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, model.ErrUnauthorized
@@ -61,7 +61,7 @@ func (r *PostgresAuthRepository) UpdateNickname(ctx context.Context, userID, nic
 // # 프로필과 화면 설정 저장 기능
 func (r *PostgresAuthRepository) UpdateProfile(ctx context.Context, userID, nickname, avatarURL string) (model.User, error) {
 	var current model.User
-	err := r.Pool.QueryRow(ctx, `UPDATE users SET nickname=$1,avatar_url=NULLIF($2,''),updated_at=now() WHERE id=$3
+	err := r.Pool.QueryRow(ctx, `UPDATE users SET nickname=$1,avatar_url=NULLIF($2,''),updated_at=now() WHERE id=$3 AND status='ACTIVE'
 		RETURNING id,email,username,nickname,COALESCE(avatar_url,''),display_theme,COALESCE(password_hash,''),password_version,email_verified,role,status,created_at`, nickname, avatarURL, userID).
 		Scan(&current.ID, &current.Email, &current.Username, &current.Nickname, &current.AvatarURL, &current.DisplayTheme, &current.PasswordHash, &current.PasswordVersion, &current.EmailVerified, &current.Role, &current.Status, &current.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -76,13 +76,89 @@ func (r *PostgresAuthRepository) UpdateProfile(ctx context.Context, userID, nick
 // # 화면 테마 저장 기능
 func (r *PostgresAuthRepository) UpdateDisplayTheme(ctx context.Context, userID, displayTheme string) (model.User, error) {
 	var current model.User
-	err := r.Pool.QueryRow(ctx, `UPDATE users SET display_theme=$1,updated_at=now() WHERE id=$2
+	err := r.Pool.QueryRow(ctx, `UPDATE users SET display_theme=$1,updated_at=now() WHERE id=$2 AND status='ACTIVE'
 		RETURNING id,email,username,nickname,COALESCE(avatar_url,''),display_theme,COALESCE(password_hash,''),password_version,email_verified,role,status,created_at`, displayTheme, userID).
 		Scan(&current.ID, &current.Email, &current.Username, &current.Nickname, &current.AvatarURL, &current.DisplayTheme, &current.PasswordHash, &current.PasswordVersion, &current.EmailVerified, &current.Role, &current.Status, &current.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.User{}, model.ErrUnauthorized
 	}
 	return current, err
+}
+
+func (r *PostgresAuthRepository) WithdrawAccount(ctx context.Context, userID, sessionID string, passwordVersion int64) error {
+	if userID == "" || sessionID == "" || passwordVersion < 1 {
+		return model.ErrUnauthorized
+	}
+
+	tx, err := r.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	// 세션 갱신·로그아웃과 사용자 행을 기준으로 직렬화합니다. 팀 관련 FK 조회는 허용합니다.
+	var email string
+	var version int64
+	err = tx.QueryRow(ctx, `SELECT email,password_version FROM users
+		WHERE id=$1 AND status='ACTIVE' FOR NO KEY UPDATE`, userID).Scan(&email, &version)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.ErrUnauthorized
+		}
+		return err
+	}
+	if version != passwordVersion {
+		return model.ErrUnauthorized
+	}
+	var activeSession bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM refresh_tokens
+		WHERE user_id=$1 AND family_id=$2 AND revoked_at IS NULL AND expires_at>clock_timestamp())`,
+		userID, sessionID).Scan(&activeSession); err != nil {
+		return err
+	}
+	if !activeSession {
+		return model.ErrUnauthorized
+	}
+
+	// 동시 가입 승인이 끝난 뒤 멤버십을 정리하고, 리더 멤버십이 있으면 전체를 롤백합니다.
+	if _, err = tx.Exec(ctx, `DELETE FROM team_join_requests WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	var leadsTeam bool
+	if err = tx.QueryRow(ctx, `WITH removed AS (
+		DELETE FROM team_members WHERE user_id=$1 RETURNING role
+	) SELECT EXISTS(SELECT 1 FROM removed WHERE role='LEADER')`, userID).Scan(&leadsTeam); err != nil {
+		return err
+	}
+	if leadsTeam {
+		return model.ErrTeamLeadership
+	}
+
+	for _, query := range []string{
+		`DELETE FROM project_permissions WHERE user_id=$1`,
+		`DELETE FROM project_access_requests WHERE user_id=$1`,
+		`DELETE FROM project_delete_requests WHERE requested_by=$1`,
+		`DELETE FROM oauth_accounts WHERE user_id=$1`,
+		`DELETE FROM refresh_tokens WHERE user_id=$1`,
+		`DELETE FROM user_terms WHERE user_id=$1`,
+	} {
+		if _, err = tx.Exec(ctx, query, userID); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(ctx, `DELETE FROM team_invitations WHERE email=$1`, email); err != nil {
+		return err
+	}
+
+	// 팀 자료의 작성자 ID를 보존합니다. 대체 이름에 쓰는 @는 일반 닉네임에서 금지됩니다.
+	alias := "withdrawn@" + userID
+	if _, err = tx.Exec(ctx, `UPDATE users SET email=$2,username=$3,nickname=$3,
+		avatar_url=NULL,password_hash=NULL,password_version=password_version+1,email_verified=false,
+		display_theme='SYSTEM',role='USER',status='BLOCKED',updated_at=now() WHERE id=$1`,
+		userID, userID+"@withdrawn.invalid", alias); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // # 이메일 중복 확인 기능

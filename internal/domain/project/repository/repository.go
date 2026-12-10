@@ -486,12 +486,14 @@ func (r *PostgresRepository) ReviewAccess(ctx context.Context, actorID, teamID, 
 }
 
 func (r *PostgresRepository) RequestDeletion(ctx context.Context, userID, projectID, message string) (model.DeleteRequest, error) {
-	if _, err := r.teamRoleForProject(ctx, userID, projectID); err != nil {
-		return model.DeleteRequest{}, err
-	}
 	var request model.DeleteRequest
-	err := r.Pool.QueryRow(ctx, `INSERT INTO project_delete_requests(id,project_id,requested_by,message)
-		VALUES(gen_random_uuid(),$1,$2,$3) RETURNING id,project_id,requested_by,message,status,created_at`, projectID, userID, message).
+	err := r.Pool.QueryRow(ctx, `WITH member AS (
+		SELECT tm.user_id FROM projects p JOIN team_members tm ON tm.team_id=p.team_id
+		WHERE p.id=$1 AND tm.user_id=$2 FOR UPDATE OF tm
+	)
+	INSERT INTO project_delete_requests(id,project_id,requested_by,message)
+		SELECT gen_random_uuid(),$1,user_id,$3 FROM member
+		RETURNING id,project_id,requested_by,message,status,created_at`, projectID, userID, message).
 		Scan(&request.ID, &request.ProjectID, &request.UserID, &request.Message, &request.Status, &request.CreatedAt)
 	return request, normalizeError(err)
 }
@@ -552,12 +554,6 @@ func (r *PostgresRepository) ReviewDeletion(ctx context.Context, actorID, teamID
 func (r *PostgresRepository) teamRole(ctx context.Context, userID, teamID string) (string, error) {
 	var role string
 	err := r.Pool.QueryRow(ctx, `SELECT role FROM team_members WHERE team_id=$1 AND user_id=$2`, teamID, userID).Scan(&role)
-	return role, normalizeError(err)
-}
-
-func (r *PostgresRepository) teamRoleForProject(ctx context.Context, userID, projectID string) (string, error) {
-	var role string
-	err := r.Pool.QueryRow(ctx, `SELECT tm.role FROM projects p JOIN team_members tm ON tm.team_id=p.team_id WHERE p.id=$1 AND tm.user_id=$2`, projectID, userID).Scan(&role)
 	return role, normalizeError(err)
 }
 

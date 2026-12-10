@@ -49,3 +49,31 @@ func TestBindJSONRejectsOversizedBody(t *testing.T) {
 		t.Fatalf("streamed status=%d", recorder.Code)
 	}
 }
+
+func TestStreamJSONMatchesStandardJSON(t *testing.T) {
+	value := gin.H{
+		"issues":   []string{strings.Repeat("<장면> & 테스트\u2028\u2029", 4096)},
+		"comments": []string{},
+		"missing":  []string(nil),
+	}
+	router := gin.New()
+	router.GET("/standard", func(c *gin.Context) {
+		c.JSON(http.StatusOK, value)
+	})
+	router.GET("/stream", func(c *gin.Context) {
+		StreamJSON(c, http.StatusOK, value)
+	})
+
+	standard := httptest.NewRecorder()
+	router.ServeHTTP(standard, httptest.NewRequest(http.MethodGet, "/standard", nil))
+	stream := httptest.NewRecorder()
+	router.ServeHTTP(stream, httptest.NewRequest(http.MethodGet, "/stream", nil))
+
+	if stream.Code != standard.Code || stream.Header().Get("Content-Type") != standard.Header().Get("Content-Type") {
+		t.Fatalf("response metadata = (%d, %q), want (%d, %q)", stream.Code,
+			stream.Header().Get("Content-Type"), standard.Code, standard.Header().Get("Content-Type"))
+	}
+	if !bytes.Equal(stream.Body.Bytes(), standard.Body.Bytes()) {
+		t.Fatalf("JSON differs from standard output (stream %d bytes, standard %d bytes)", stream.Body.Len(), standard.Body.Len())
+	}
+}

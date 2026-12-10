@@ -35,6 +35,10 @@ func (r *PostgresRepository) Create(ctx context.Context, userID, nickname, joinC
 	}
 	defer tx.Rollback(ctx)
 
+	if err := lockActiveMemberAccount(ctx, tx, userID); err != nil {
+		return model.Team{}, err
+	}
+
 	team := model.Team{JoinCode: joinCode}
 	err = tx.QueryRow(ctx, `INSERT INTO teams(id,name,description,join_code,created_by) VALUES(gen_random_uuid(),$1,$2,$3,$4)
 		RETURNING id,name,description,youtube_url,guideline,avatar_url,join_code,created_at,updated_at`, input.Name, input.Description, joinCode, userID).
@@ -124,13 +128,19 @@ func (r *PostgresRepository) Delete(ctx context.Context, userID, teamID string) 
 	return nil
 }
 
+// 회원 탈퇴와 직렬화해 탈퇴가 완료된 사용자에게 새 멤버십이나 가입 요청을 만들지 않습니다.
+func lockActiveMemberAccount(ctx context.Context, tx pgx.Tx, userID string) error {
+	var id string
+	return normalizeError(tx.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 AND status='ACTIVE' FOR NO KEY UPDATE`, userID).Scan(&id))
+}
+
 func (r *PostgresRepository) RequestJoin(ctx context.Context, userID, joinCode, nickname string) (model.JoinRequest, error) {
 	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
 		return model.JoinRequest{}, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR NO KEY UPDATE`, userID); err != nil {
+	if err := lockActiveMemberAccount(ctx, tx, userID); err != nil {
 		return model.JoinRequest{}, err
 	}
 	var request model.JoinRequest

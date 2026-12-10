@@ -930,6 +930,34 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example: {"error": "서버 오류가 발생했습니다"}
+    delete:
+      tags: [Auth]
+      summary: 내 계정 탈퇴
+      description: 활성 로그인 세션의 본인 계정을 탈퇴 처리합니다. 계정 정보와 로그인 수단을 정리하고 팀 자료의 작성 이력은 보존합니다. 팀 리더인 경우 기존 팀 역할 변경 API로 리더를 위임해야 합니다.
+      security: [{ BearerAuth: [] }]
+      responses:
+        '204':
+          description: 탈퇴 처리 및 세션 폐기 완료
+          headers:
+            Set-Cookie:
+              description: 기존 Refresh Token 쿠키를 만료합니다.
+              schema: { type: string }
+        '401':
+          description: 인증 정보 또는 로그인 세션이 없거나 만료됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '409':
+          description: 리더 권한을 먼저 위임해야 하는 팀이 있음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: {"error": "팀 리더 권한을 다른 팀원에게 위임한 뒤 탈퇴해 주세요"}
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /api/v1/auth/me/nickname:
     patch:
       tags: [Auth]

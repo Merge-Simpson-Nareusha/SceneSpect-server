@@ -57,7 +57,7 @@ func (r *PostgresRepository) AcceptInvitation(ctx context.Context, userID, token
 	// 가입 요청과 같은 계정 잠금을 사용해, 즉시 가입과 승인 요청 생성을 직렬화합니다.
 	var email, nickname string
 	var verified bool
-	err = tx.QueryRow(ctx, `SELECT email,nickname,email_verified FROM users WHERE id=$1 FOR NO KEY UPDATE`, userID).
+	err = tx.QueryRow(ctx, `SELECT email,nickname,email_verified FROM users WHERE id=$1 AND status='ACTIVE' FOR NO KEY UPDATE`, userID).
 		Scan(&email, &nickname, &verified)
 	if err != nil {
 		return "", normalizeError(err)

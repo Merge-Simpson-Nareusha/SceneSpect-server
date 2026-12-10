@@ -1,10 +1,14 @@
 package response
 
 import (
+	"bufio"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/render"
 )
 
 // # 오류 HTTP 상태 코드 변환 기능
@@ -57,6 +61,26 @@ func BindJSONWithLimit(c *gin.Context, destination any, limit int64) bool {
 		return false
 	}
 	return true
+}
+
+// StreamJSON은 큰 목록 응답을 인코딩하면서 써서 응답 전체 크기의 별도 버퍼를 피합니다.
+func StreamJSON(c *gin.Context, status int, value any) {
+	c.Render(status, streamingJSON{value: value})
+}
+
+type streamingJSON struct{ value any }
+
+func (r streamingJSON) Render(w http.ResponseWriter) error {
+	r.WriteContentType(w)
+	writer := bufio.NewWriterSize(w, 32<<10)
+	if err := jsonv2.MarshalWrite(writer, r.value, json.DefaultOptionsV1()); err != nil {
+		return err
+	}
+	return writer.Flush()
+}
+
+func (streamingJSON) WriteContentType(w http.ResponseWriter) {
+	render.JSON{}.WriteContentType(w)
 }
 
 // # 오류 응답 반환 기능

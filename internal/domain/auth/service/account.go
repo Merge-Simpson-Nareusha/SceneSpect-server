@@ -89,6 +89,9 @@ func (s *AuthService) FindAccount(ctx context.Context, login string) (model.Acco
 	if err != nil {
 		return model.AccountLookupResult{}, err
 	}
+	if isBlocked(current) {
+		return model.AccountLookupResult{}, model.ErrUnauthorized
+	}
 	return model.AccountLookupResult{Email: model.MaskEmail(current.Email), Username: current.Username}, nil
 }
 
@@ -135,6 +138,10 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 		return err
 	}
 	return s.repository.ChangePassword(ctx, userID, current.PasswordHash, current.PasswordVersion, hash)
+}
+
+func (s *AuthService) WithdrawAccount(ctx context.Context, current model.User) error {
+	return s.repository.WithdrawAccount(ctx, current.ID, current.SessionID, current.PasswordVersion)
 }
 
 func (s *AuthService) Signup(ctx context.Context, signupSessionID, stage string) (redisdb.SignupData, error) {

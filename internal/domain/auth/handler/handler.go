@@ -37,6 +37,7 @@ type UseCase interface {
 	UpdateProfile(context.Context, string, string, string) (model.User, error)
 	UpdateDisplayTheme(context.Context, string, string) (model.User, error)
 	ChangePassword(context.Context, string, string, string, string) error
+	WithdrawAccount(context.Context, model.User) error
 }
 
 type OAuthUseCase interface {

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,24 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"user": current})
+}
+
+func (h *AuthHandler) WithdrawAccount(c *gin.Context) {
+	current, ok := authmiddleware.CurrentUser(c)
+	if !ok {
+		response.Unauthorized(c)
+		return
+	}
+	if err := h.service.WithdrawAccount(c.Request.Context(), current); err != nil {
+		if errors.Is(err, model.ErrTeamLeadership) {
+			respondError(c, http.StatusConflict, err)
+			return
+		}
+		respondError(c, statusFor(err), err)
+		return
+	}
+	h.clearRefreshCookie(c)
+	c.Status(http.StatusNoContent)
 }
 
 // # 닉네임 수정 요청 처리 기능

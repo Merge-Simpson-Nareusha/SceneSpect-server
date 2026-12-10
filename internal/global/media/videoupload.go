@@ -350,11 +350,15 @@ func (u *VideoUploads) Abort(owner, id string) error {
 	if err != nil {
 		return err
 	}
+	return u.cancelUpload(upload)
+}
+
+func (u *VideoUploads) cancelUpload(upload *videoUpload) error {
 	if !upload.discard() {
 		return ErrVideoUploadNotFound
 	}
 	u.forget(upload)
-	u.store.cancelVideo(id, upload.path)
+	u.store.cancelVideo(upload.id, upload.path)
 	return nil
 }
 
@@ -412,10 +416,7 @@ func (u *VideoUploads) removeIdle(now time.Time) {
 	}
 	u.mutex.Unlock()
 	for _, upload := range idle {
-		if upload.discard() {
-			u.forget(upload)
-			u.store.cancelVideo(upload.id, upload.path)
-		}
+		_ = u.cancelUpload(upload)
 	}
 }
 
@@ -423,28 +424,39 @@ func (u *VideoUploads) removeIdle(now time.Time) {
 // 것을 지우고, 아직 남은 그런 파일 수를 돌려줍니다. 진행 상태가 메모리에만 있어 재시작 후에는 이어 받을 수
 // 없습니다. 같은 디렉터리를 쓰는 다른 서버의 진행 중인 파일은 건드리지 않도록 최근에 쓴 파일은 남깁니다.
 func (u *VideoUploads) removeStaleFiles(now time.Time) (leftovers int) {
-	entries, err := os.ReadDir(u.store.directory)
+	directory, err := os.Open(u.store.directory)
 	if err != nil {
 		return 0
 	}
+	defer directory.Close()
+
 	active := map[string]bool{}
 	u.mutex.Lock()
 	for _, upload := range u.uploads {
 		active[filepath.Base(upload.path)] = true
 	}
 	u.mutex.Unlock()
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, videoUploadFilePrefix) || !strings.HasSuffix(name, ".tmp") || active[name] {
-			continue
+
+	// 만료 후보를 찾을 때 일반 미디어 파일의 이름을 모두 메모리에 담거나 정렬할 필요가 없습니다.
+	const batchSize = 256
+	for {
+		names, readErr := directory.Readdirnames(batchSize)
+		for _, name := range names {
+			if !strings.HasPrefix(name, videoUploadFilePrefix) || !strings.HasSuffix(name, ".tmp") || active[name] {
+				continue
+			}
+			path := filepath.Join(u.store.directory, name)
+			info, err := os.Lstat(path)
+			expired := err == nil && now.Sub(info.ModTime()) > u.idleTTL
+			if expired && removeIfPresent(path) == nil {
+				continue
+			}
+			leftovers++
 		}
-		if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) > u.idleTTL {
-			_ = os.Remove(filepath.Join(u.store.directory, name))
-			continue
+		if readErr != nil {
+			return leftovers
 		}
-		leftovers++
 	}
-	return leftovers
 }
 
 func (v *videoUpload) touch() { v.lastActive.Store(time.Now().UnixNano()) }

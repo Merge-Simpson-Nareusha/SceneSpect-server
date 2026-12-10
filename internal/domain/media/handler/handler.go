@@ -26,7 +26,10 @@ type Handler struct {
 	uploads *media.VideoUploads
 }
 
-const videoTransferTimeout = 10 * time.Minute
+const (
+	multipartOverheadBytes = 512 << 10
+	videoTransferTimeout   = 10 * time.Minute
+)
 
 func NewHandler(store *media.Store) *Handler {
 	uploads, err := media.NewVideoUploads(store, media.DefaultVideoChunkBytes)
@@ -54,13 +57,13 @@ func (h *Handler) Upload(c *gin.Context) {
 		response.Unauthorized(c)
 		return
 	}
-	const multipartOverhead = 512 << 10
-	maxBody := h.store.MaxBytes() + multipartOverhead
-	if c.Request.ContentLength > maxBody {
+	maxFileBytes := h.store.MaxBytes()
+	maxBodyBytes := maxFileBytes + multipartOverheadBytes
+	if c.Request.ContentLength > maxBodyBytes {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
 	// FormFile은 multipart 전체를 메모리(최대 32MB)에 파싱한 뒤 다시 복사해야 하므로,
 	// 스트리밍 리더로 "file" 파트만 한 번에 미리 할당한 버퍼에 읽습니다.
 	multipartReader, err := c.Request.MultipartReader()
@@ -79,12 +82,14 @@ func (h *Handler) Upload(c *gin.Context) {
 	// 업로드마다 최대 수 MB를 새로 할당하지 않도록 버퍼를 풀에서 재사용합니다.
 	buffer := uploadBuffers.Get().(*bytes.Buffer)
 	defer h.releaseUploadBuffer(buffer)
-	buffer.Grow(int(min(max(c.Request.ContentLength, 0), h.store.MaxBytes()+1)) + bytes.MinRead)
-	if _, err = buffer.ReadFrom(io.LimitReader(part, h.store.MaxBytes()+1)); err != nil {
+	// 상한을 넘는 파일은 한 바이트 더 읽어서 구분합니다.
+	fileReadLimit := maxFileBytes + 1
+	buffer.Grow(int(min(max(c.Request.ContentLength, 0), fileReadLimit)) + bytes.MinRead)
+	if _, err = buffer.ReadFrom(io.LimitReader(part, fileReadLimit)); err != nil {
 		respondMultipartError(c, err)
 		return
 	}
-	if int64(buffer.Len()) > h.store.MaxBytes() {
+	if int64(buffer.Len()) > maxFileBytes {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
@@ -126,9 +131,8 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 	if !setVideoTransferDeadlines(c, true) {
 		return
 	}
-	const multipartOverhead = 512 << 10
-	maxBody := h.store.MaxVideoBytes() + multipartOverhead
-	if c.Request.ContentLength > maxBody {
+	maxBodyBytes := h.store.MaxVideoBytes() + multipartOverheadBytes
+	if c.Request.ContentLength > maxBodyBytes {
 		response.RespondError(c, http.StatusRequestEntityTooLarge, response.ErrInvalid)
 		return
 	}
@@ -138,7 +142,7 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		return
 	}
 	// 소켓은 1MB 읽기 버퍼로 읽고, 파일 내용은 이 버퍼에서 복사 없이 바로 디스크에 씁니다(O_DIRECT).
-	var body io.Reader = http.MaxBytesReader(c.Writer, c.Request.Body, maxBody)
+	var body io.Reader = http.MaxBytesReader(c.Writer, c.Request.Body, maxBodyBytes)
 	if batched := newLowWaterReader(body, tcpconn.FromContext(c.Request.Context()), c.Request.ContentLength); batched != nil {
 		defer batched.reset()
 		body = batched
@@ -160,16 +164,20 @@ func (h *Handler) UploadVideo(c *gin.Context) {
 		respondVideoUploadError(c, err)
 		return
 	}
-	uploadURL, err := h.store.SignUploadURL(videoURL, user.ID)
+	h.respondSavedVideo(c, user.ID, media.SavedVideo{URL: videoURL, FileName: part.fileName, Size: size})
+}
+
+func (h *Handler) respondSavedVideo(c *gin.Context, owner string, saved media.SavedVideo) {
+	uploadURL, err := h.store.SignUploadURL(saved.URL, owner)
 	if err != nil {
-		_ = h.store.RemoveURL(videoURL)
+		_ = h.store.RemoveURL(saved.URL)
 		response.RespondError(c, http.StatusInternalServerError, err)
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{
 		"url":         uploadURL,
-		"fileName":    part.fileName,
-		"sizeBytes":   size,
+		"fileName":    saved.FileName,
+		"sizeBytes":   saved.Size,
 		"contentType": "video/mp4",
 	})
 }
