@@ -148,7 +148,9 @@ func (r *PostgresRepository) RequestJoin(ctx context.Context, userID, joinCode, 
 	request.Nickname = nickname
 	err = tx.QueryRow(ctx, `INSERT INTO team_join_requests(id,team_id,user_id,nickname)
 		SELECT gen_random_uuid(),t.id,$1,$2 FROM teams t
-		WHERE t.join_code=$3 AND NOT EXISTS(SELECT 1 FROM team_members tm WHERE tm.team_id=t.id AND tm.user_id=$1)
+		WHERE t.join_code=$3
+		AND EXISTS(SELECT 1 FROM team_members leader WHERE leader.team_id=t.id AND leader.role='LEADER')
+		AND NOT EXISTS(SELECT 1 FROM team_members tm WHERE tm.team_id=t.id AND tm.user_id=$1)
 		ON CONFLICT (team_id,user_id) DO UPDATE SET nickname=EXCLUDED.nickname,status='PENDING',reviewed_by=NULL,created_at=now(),reviewed_at=NULL
 		WHERE team_join_requests.status IN ('REJECTED','ACCEPTED')
 		RETURNING id,team_id,user_id,nickname,status,created_at`, userID, nickname, joinCode).
@@ -156,7 +158,9 @@ func (r *PostgresRepository) RequestJoin(ctx context.Context, userID, joinCode, 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			var codeExists bool
-			if queryErr := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams WHERE join_code=$1)`, joinCode).Scan(&codeExists); queryErr != nil {
+			if queryErr := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams t
+				JOIN team_members leader ON leader.team_id=t.id AND leader.role='LEADER'
+				WHERE t.join_code=$1)`, joinCode).Scan(&codeExists); queryErr != nil {
 				return model.JoinRequest{}, queryErr
 			}
 			if !codeExists {
