@@ -196,3 +196,52 @@ func TestAccountWithdrawalPreservesTeamAssetsAndInvalidatesSessions(t *testing.T
 			teamRetained, projectRetained, versionRetained, otherPermissionRetained, err)
 	}
 }
+
+func TestAccountWithdrawalAllowsSoleTeamLeader(t *testing.T) {
+	ctx, repo, userID := sessionRepositoryFixture(t)
+	teams := teamrepo.NewPostgresRepository(repo.Pool)
+	team, err := teams.Create(ctx, userID, "sole-leader", uuid.NewString()[:8], teammodel.CreateTeam{Name: "solo-" + userID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = repo.Pool.Exec(ctx, "DELETE FROM teams WHERE id=$1", team.ID) })
+
+	inviteeID := uuid.NewString()
+	inviteeEmail := inviteeID + "@example.test"
+	if _, err := repo.Pool.Exec(ctx, `INSERT INTO users(id,email,username,nickname,email_verified)
+		VALUES($1,$2,$3,$3,true)`, inviteeID, inviteeEmail, inviteeID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = repo.Pool.Exec(ctx, "DELETE FROM users WHERE id=$1", inviteeID) })
+	tokenHash := security.TokenHash(uuid.NewString())
+	if _, err := teams.CreateInvitation(ctx, userID, team.ID, inviteeEmail, tokenHash, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	projectID := uuid.NewString()
+	if _, err := repo.Pool.Exec(ctx, `INSERT INTO projects(id,team_id,name,created_by)
+		VALUES($1,$2,'Solo project',$3)`, projectID, team.ID, userID); err != nil {
+		t.Fatal(err)
+	}
+	sessionID := uuid.NewString()
+	if err := repo.InsertRefresh(ctx, userID, sessionID, uuid.NewString(), time.Now().Add(time.Hour), 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repo.WithdrawAccount(ctx, userID, sessionID, 1); err != nil {
+		t.Fatalf("sole leader withdrawal: %v", err)
+	}
+	var projectRetained, noMembers, accountBlocked bool
+	if err := repo.Pool.QueryRow(ctx, `SELECT
+		EXISTS(SELECT 1 FROM projects WHERE id=$1 AND team_id=$2 AND created_by=$3),
+		NOT EXISTS(SELECT 1 FROM team_members WHERE team_id=$2),
+		EXISTS(SELECT 1 FROM users WHERE id=$3 AND status='BLOCKED')`, projectID, team.ID, userID).
+		Scan(&projectRetained, &noMembers, &accountBlocked); err != nil || !projectRetained || !noMembers || !accountBlocked {
+		t.Fatalf("project retained=%v, team empty=%v, account blocked=%v: %v", projectRetained, noMembers, accountBlocked, err)
+	}
+	if _, err := teams.AcceptInvitation(ctx, inviteeID, tokenHash); !errors.Is(err, teammodel.ErrInvitationExpired) {
+		t.Fatalf("invitation after sole leader withdrawal: %v", err)
+	}
+	if _, err := teams.RequestJoin(ctx, inviteeID, team.JoinCode, "invitee"); !errors.Is(err, teammodel.ErrNotFound) {
+		t.Fatalf("join code after sole leader withdrawal: %v", err)
+	}
+}

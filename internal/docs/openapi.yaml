@@ -933,7 +933,7 @@ paths:
     delete:
       tags: [Auth]
       summary: 내 계정 탈퇴
-      description: 활성 로그인 세션의 본인 계정을 탈퇴 처리합니다. 계정 정보와 로그인 수단을 정리하고 팀 자료의 작성 이력은 보존합니다. 팀 리더인 경우 기존 팀 역할 변경 API로 리더를 위임해야 합니다.
+      description: 활성 로그인 세션의 본인 계정을 탈퇴 처리합니다. 계정 정보와 로그인 수단을 정리하고 팀 자료의 작성 이력은 보존합니다. 다른 팀원이 있는 팀의 리더는 먼저 권한을 위임해야 합니다. 혼자 있는 팀의 리더는 바로 탈퇴할 수 있으며, 해당 팀의 미수락 초대와 가입 코드는 사용할 수 없게 됩니다.
       security: [{ BearerAuth: [] }]
       responses:
         '204':
@@ -948,7 +948,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
         '409':
-          description: 리더 권한을 먼저 위임해야 하는 팀이 있음
+          description: 다른 팀원이 남아 있어 리더 권한을 먼저 위임해야 하는 팀이 있음
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
