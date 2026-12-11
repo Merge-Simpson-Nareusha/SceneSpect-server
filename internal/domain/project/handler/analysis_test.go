@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -45,6 +46,8 @@ func (analysisTestVideoURLs) SignVideoURL(value string) (string, error) { return
 func (analysisTestVideoURLs) NormalizeVideoURL(value, _ string) (string, error) {
 	return value, nil
 }
+
+func (analysisTestVideoURLs) OpenVideo(string) (*os.File, error) { return nil, os.ErrNotExist }
 
 func newAnalysisTestRouter(useCase *analysisUseCaseStub) *gin.Engine {
 	gin.SetMode(gin.TestMode)

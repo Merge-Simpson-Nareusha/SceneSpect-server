@@ -2356,6 +2356,67 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "서버 오류가 발생했습니다" }
+  /api/v1/projects/{projectId}/versions/{versionId}/download:
+    get:
+      tags: [Projects]
+      summary: 프로젝트 영상 버전 원본 다운로드
+      description: |
+        프로젝트 읽기 권한이 있는 사용자가 현재 또는 이전 영상 버전의 원본 MP4를 다운로드합니다.
+        버전 목록 응답의 id를 versionId로 사용합니다. Content-Disposition에 저장 파일명이 포함됩니다.
+        Range 헤더로 이어받기를 요청할 수 있습니다.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - name: versionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Range
+          in: header
+          description: 다운로드할 바이트 범위
+          schema: { type: string, example: 'bytes=0-1048575' }
+      responses:
+        '200':
+          description: 원본 MP4 전체
+          headers:
+            Content-Disposition:
+              schema: { type: string, example: 'attachment; filename=review-v1.mp4' }
+            Accept-Ranges:
+              schema: { type: string, example: bytes }
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        '206':
+          description: Range 요청에 해당하는 바이트 범위. 여러 범위를 요청하면 multipart/byteranges를 반환합니다.
+          headers:
+            Content-Disposition:
+              schema: { type: string, example: 'attachment; filename=review-v1.mp4' }
+            Content-Range:
+              description: 단일 범위 응답의 바이트 위치와 전체 파일 크기
+              schema: { type: string, example: 'bytes 0-1048575/16777216' }
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+            multipart/byteranges:
+              schema: { type: string, format: binary }
+        '304': { description: 조건부 요청 기준 파일이 변경되지 않음 }
+        '401':
+          description: 인증 정보가 없거나 올바르지 않음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description: 접근할 수 있는 프로젝트·버전 또는 파일이 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '412': { description: 조건부 요청의 사전 조건에 맞지 않음 }
+        '416': { description: 요청한 바이트 범위를 제공할 수 없음 }
+        default:
+          description: 예상하지 못한 서버 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /api/v1/projects/{projectId}/versions/current:
     put:
       tags: [Projects]
