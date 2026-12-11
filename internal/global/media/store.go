@@ -299,6 +299,15 @@ func validFilename(value string) bool {
 	return false
 }
 
+// OpenVideo opens a stored project version by its internal media URL.
+func (s *Store) OpenVideo(value string) (*os.File, error) {
+	_, filename, err := parseVideoURL(value)
+	if err != nil {
+		return nil, os.ErrNotExist
+	}
+	return os.Open(filepath.Join(s.directory, filename))
+}
+
 func (s *Store) Path(filename string) (string, error) {
 	if !validFilename(filename) {
 		return "", os.ErrNotExist

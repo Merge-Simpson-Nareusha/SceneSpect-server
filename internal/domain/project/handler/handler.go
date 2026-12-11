@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
 
@@ -52,18 +53,19 @@ type UseCase interface {
 	ReviewDeletion(context.Context, string, string, string, bool) error
 }
 
-type VideoURLSigner interface {
+type VideoStore interface {
 	SignVideoURL(string) (string, error)
 	NormalizeVideoURL(string, string) (string, error)
+	OpenVideo(string) (*os.File, error)
 }
 
 type ProjectHandler struct {
-	service   UseCase
-	videoURLs VideoURLSigner
+	service UseCase
+	videos  VideoStore
 }
 
-func NewProjectHandler(service UseCase, videoURLs VideoURLSigner) *ProjectHandler {
-	return &ProjectHandler{service: service, videoURLs: videoURLs}
+func NewProjectHandler(service UseCase, videos VideoStore) *ProjectHandler {
+	return &ProjectHandler{service: service, videos: videos}
 }
 
 func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc) {
@@ -80,6 +82,7 @@ func (h *ProjectHandler) Register(routes *gin.RouterGroup, auth gin.HandlerFunc)
 	projects.GET("/:projectId/versions", h.Versions)
 	projects.POST("/:projectId/versions", h.CreateVersion)
 	projects.GET("/:projectId/versions/:versionId", h.Version)
+	projects.GET("/:projectId/versions/:versionId/download", h.DownloadVersion)
 	projects.PUT("/:projectId/versions/current", h.SetCurrentVersion)
 	projects.GET("/:projectId/versions/:versionId/analysis", h.GetAnalysis)
 	projects.PUT("/:projectId/versions/:versionId/analysis", h.SaveAnalysis)
@@ -156,7 +159,7 @@ func (h *ProjectHandler) CreateVersion(c *gin.Context) {
 	if !response.BindJSON(c, &input) {
 		return
 	}
-	videoURL, err := h.videoURLs.NormalizeVideoURL(input.VideoURL, user.ID)
+	videoURL, err := h.videos.NormalizeVideoURL(input.VideoURL, user.ID)
 	if err != nil {
 		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 		return
@@ -202,7 +205,7 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 		return
 	}
 	if input.VideoURL != nil {
-		videoURL, err := h.videoURLs.NormalizeVideoURL(*input.VideoURL, user.ID)
+		videoURL, err := h.videos.NormalizeVideoURL(*input.VideoURL, user.ID)
 		if err != nil {
 			response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
 			return
@@ -283,7 +286,7 @@ func (h *ProjectHandler) signProjectURL(project *model.Project) error {
 	if project.VideoURL == nil || *project.VideoURL == "" {
 		return nil
 	}
-	signedURL, err := h.videoURLs.SignVideoURL(*project.VideoURL)
+	signedURL, err := h.videos.SignVideoURL(*project.VideoURL)
 	if err != nil {
 		return err
 	}
@@ -301,7 +304,7 @@ func (h *ProjectHandler) signProjectURLs(projects []model.Project) error {
 }
 
 func (h *ProjectHandler) signVersionURL(version *model.ProjectVersion) error {
-	signedURL, err := h.videoURLs.SignVideoURL(version.VideoURL)
+	signedURL, err := h.videos.SignVideoURL(version.VideoURL)
 	if err != nil {
 		return err
 	}
