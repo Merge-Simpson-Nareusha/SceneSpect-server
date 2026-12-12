@@ -508,3 +508,22 @@ func TestSaveVideoWaitsForWriteSlot(t *testing.T) {
 		return err
 	})
 }
+
+func BenchmarkVideoUploadStatus(b *testing.B) {
+	u := &VideoUploads{idleTTL: time.Hour}
+	upload := &videoUpload{chunks: make([]videoChunk, 128)}
+	for _, received := range []int{0, 127, 128} {
+		for i := range upload.chunks {
+			upload.chunks[i].received = i < received
+		}
+		b.Run(fmt.Sprintf("received-%d", received), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				status := u.status(upload)
+				if status.MissingChunks == nil || len(status.MissingChunks) != 128-received {
+					b.Fatal("unexpected missing chunks")
+				}
+			}
+		})
+	}
+}
