@@ -28,10 +28,7 @@ const (
 	maxAnalysisReviewsLimit = 500
 )
 
-var (
-	timestampPattern = regexp.MustCompile(`^([0-9]{2,}):([0-5][0-9]):([0-5][0-9])\.([0-9]{3})$`)
-	eventIDPattern   = regexp.MustCompile(`^E[0-9]{4,}$`)
-)
+var eventIDPattern = regexp.MustCompile(`^E[0-9]{4,}$`)
 
 // Fusion payload v1.0 원문 구조입니다. 필수 필드가 빠졌는지 구분하려고 포인터를 씁니다.
 type fusionPayload struct {
@@ -110,6 +107,10 @@ func parseFusionPayload(raw json.RawMessage) (model.NewAnalysis, error) {
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return model.NewAnalysis{}, invalidf("analysis 뒤에 다른 값이 있습니다")
 	}
+	return validateFusionPayload(payload)
+}
+
+func validateFusionPayload(payload fusionPayload) (model.NewAnalysis, error) {
 	if payload.SchemaVersion == nil {
 		return model.NewAnalysis{}, invalidf("schema_version이 필요합니다")
 	}
@@ -390,23 +391,13 @@ func checkTimestamps(path string, start, end int64, startTime, endTime *string) 
 }
 
 func timestampMatches(value string, ms int64) bool {
-	parts := timestampPattern.FindStringSubmatch(value)
-	if parts == nil {
-		return false
+	// 스키마는 시간이 세 자리 이상이거나 앞에 0이 더 붙은 표기도 허용합니다.
+	// 시간 필드를 정수로 다시 변환하지 않아 큰 값에서도 연산이 넘치지 않습니다.
+	const shortest = len("00:00:00.000")
+	for len(value) > shortest && value[0] == '0' {
+		value = value[1:]
 	}
-	var fields [4]int64
-	for i := range fields {
-		number, err := strconv.ParseInt(parts[i+1], 10, 64)
-		if err != nil {
-			return false
-		}
-		fields[i] = number
-	}
-	// 시간 자리가 지나치게 크면 곱셈이 넘칠 수 있으므로 먼저 걸러냅니다.
-	if fields[0] > ms/3_600_000 {
-		return false
-	}
-	return fields[0]*3_600_000+fields[1]*60_000+fields[2]*1000+fields[3] == ms
+	return ms >= 0 && value == model.FormatTimestamp(ms)
 }
 
 func unitInterval(value float64) bool {
