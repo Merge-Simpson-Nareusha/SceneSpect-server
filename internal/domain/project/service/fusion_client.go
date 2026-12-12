@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -17,10 +19,11 @@ import (
 )
 
 const (
-	fusionRequestTimeout = 15 * time.Second
-	fusionSmallResponse  = 64 << 10
-	fusionResultLimit    = 16 << 20
-	fusionAnalysesPath   = "/v1/analyses"
+	fusionRequestTimeout      = 15 * time.Second
+	fusionSmallResponse       = 64 << 10
+	fusionResultLimit         = 16 << 20
+	fusionExpectContinueBytes = 16 << 20
+	fusionAnalysesPath        = "/v1/analyses"
 )
 
 var fusionJobID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -52,7 +55,7 @@ func (j fusionJobResponse) publicJob() model.FusionJob {
 }
 
 func (c *fusionClient) ready(ctx context.Context) error {
-	return c.get(ctx, "/ready", 0, nil)
+	return c.get(ctx, "/ready", fusionSmallResponse, nil)
 }
 
 func (c *fusionClient) maxUploadBytes(ctx context.Context) (int64, error) {
@@ -93,6 +96,11 @@ func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, e
 		return job, model.ErrFusionResponse
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
+	// 큰 파일은 수신 서버가 헤더만으로 거절할 수 있게 합니다. 응답을 기다리는
+	// 시간은 기본 HTTP 전송기의 ExpectContinueTimeout으로 제한됩니다.
+	if size >= fusionExpectContinueBytes {
+		req.Header.Set("Expect", "100-continue")
+	}
 	req.ContentLength = size + int64(len(data))
 	err = c.send(req, http.StatusAccepted, fusionSmallResponse, &job)
 	return job, err
@@ -132,15 +140,30 @@ func (c *fusionClient) send(req *http.Request, expected int, limit int64, dest a
 	if res.StatusCode != expected {
 		return fusionStatusError(req.Method, req.URL.Path, res.StatusCode)
 	}
-	if dest == nil {
-		return nil
-	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil {
-		return fusionRequestError(err)
-	}
-	if int64(len(raw)) > limit || json.Unmarshal(raw, dest) != nil {
+	if res.ContentLength > limit {
 		return model.ErrFusionResponse
+	}
+	// 압축 해제된 본문과 길이를 알 수 없는 응답까지 동일한 크기 상한을 적용합니다.
+	body := &io.LimitedReader{R: res.Body, N: limit + 1}
+	if dest == nil {
+		// /ready의 본문은 쓰지 않지만, EOF까지 읽어 영상 전송에 연결을 재사용합니다.
+		_, err = io.Copy(io.Discard, body)
+	} else {
+		err = jsonv2.UnmarshalRead(body, dest, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false))
+	}
+	if body.N == 0 {
+		return model.ErrFusionResponse
+	}
+	if err != nil {
+		if cause := req.Context().Err(); cause != nil {
+			return fusionRequestError(cause)
+		}
+		var syntax *json.SyntaxError
+		var field *json.UnmarshalTypeError
+		if errors.As(err, &syntax) || errors.As(err, &field) {
+			return model.ErrFusionResponse
+		}
+		return fusionRequestError(err)
 	}
 	return nil
 }
