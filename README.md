@@ -50,6 +50,7 @@ Discord에는 `DISCORD_BOT_TOKEN`, 가입 코드용 `DISCORD_CHANNEL_ID`, 재설
 | 프로젝트 삭제 요청·검토 | POST, GET, PATCH | `/api/v1/projects/{projectId}/delete-requests`, `/api/v1/teams/{teamId}/project-delete-requests` |
 | 이미지·영상 업로드 및 조회 | POST, GET | `/api/v1/media/images`, `/api/v1/media/videos`, `/media/{filename}` |
 | 영상 분할 업로드 | POST, PUT, GET, DELETE | `/api/v1/media/videos/uploads`, `/uploads/{uploadId}/chunks/{index}`, `/uploads/{uploadId}/complete` |
+| Fusion 분석 작업 요청·상태·결과 조회 | POST, GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs` 및 하위 `/{jobId}`, `/{jobId}/result` |
 | 영상 분석 결과 저장·조회·이력 | PUT, GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis`, `/versions/{versionId}/analyses`, `/api/v1/projects/{projectId}/analyses/{analysisId}` |
 | 분석 검토 목록·검토 처리 | GET, PATCH | `/api/v1/projects/{projectId}/analysis-reviews`, `/versions/{versionId}/analysis/events/{eventId}` |
 
@@ -118,6 +119,15 @@ JPEG·PNG 저장은 원본 화질과 색 프로필을 유지하고 EXIF·XMP·IP
 Compose는 앱을 시작하기 전에 마이그레이션을 적용합니다. 이미 프로젝트에 등록된 기존 영상은 계속 재생됩니다. 저장소 마이그레이션(13–16) 이전에 발급받은 미등록 영상 URL은 다시 업로드해 등록합니다.
 
 ## 영상 분석 결과
+
+Fusion 연동을 사용하려면 SceneSpect 서버에 `FUSION_API_BASE_URL`과 `FUSION_API_KEY`를 함께 설정합니다. URL에는 스킴, 호스트, 필요한 경우 포트를 포함하고 경로는 생략합니다. `APP_ENV=production`에서는 HTTPS가 필요합니다. AI 서버는 `/ready`와 `/v1/capabilities`를 제공하고, `/v1/analyses`의 생성·조회 응답에 `external_id`를 돌려줘야 합니다.
+
+1. 먼저 영상을 업로드해 프로젝트 또는 영상 버전에 연결합니다.
+2. 프로젝트 편집 권한으로 해당 버전의 `POST .../analysis-jobs`를 호출합니다. 요청 본문 없이 기존 영상이 Fusion으로 전송되고, `202`와 `job.analysisId`가 반환됩니다.
+3. `GET .../analysis-jobs/{jobId}`를 5~10초 간격으로 조회합니다. `succeeded`이면 `GET .../analysis-jobs/{jobId}/result`에서 결과를 받습니다.
+4. 분석 이력에 보관하려면 결과 응답의 `analysis`를 `{"analysis": ...}`에 담아 기존 `PUT .../analysis`로 보냅니다. 별도 필드인 `suppressedEvents`는 보류된 후보를 화면에서 구분해 보여주는 데 사용합니다. `audioTrack`과 `decodeFailedWindowCount`로 음향 근거와 처리 누락 여부를 확인할 수 있습니다.
+
+Fusion 설정이 비어 있거나 작업자가 준비되지 않으면 분석 요청은 `503`을 반환합니다. 분석 작업 ID는 발급된 프로젝트와 영상 버전에서만 조회할 수 있습니다.
 
 AI 분석(Fusion) 결과는 `PUT /api/v1/projects/{projectId}/versions/{versionId}/analysis`에 `{"analysis": <Fusion payload v1.0>}`로 저장합니다. payload에는 영상 파일명·경로·전체 길이를 넣지 않고, 영상은 경로의 영상 버전(업로드 후 만든 버전)으로 연결합니다. 서버는 payload를 스키마대로 검증하고(정의되지 않은 필드는 400, 오류 문구에 문제 필드 위치 포함) 결과와 이벤트마다 서비스 ID를 부여해 저장합니다. payload의 `event_id`(E0001 등)는 재분석마다 다시 매겨지므로 검토 처리에는 서비스 이벤트 ID를 씁니다. 같은 버전에 다시 저장하면 새 결과가 현재 결과가 되고 이전 결과와 검토 기록은 이력으로 남습니다. 저장된 이벤트는 모두 검토 대기(`pending`)로 들어가며, 담당자는 `GET /api/v1/projects/{projectId}/analysis-reviews`에서 후보 구간·점수·음향 근거·전사문을 영상 버전 정보와 함께 보고 `PATCH .../analysis/events/{eventId}`로 `confirmed`·`dismissed`를 기록합니다. payload는 8 MiB까지 받습니다.
 

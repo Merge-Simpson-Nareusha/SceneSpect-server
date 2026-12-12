@@ -121,6 +121,27 @@ func validTailnetHTTPOrigin(raw string) bool {
 	return err == nil && port > 0
 }
 
+func validateFusionConfig(c *Config) error {
+	if c.FusionAPIBaseURL == "" && c.FusionAPIKey == "" {
+		return nil
+	}
+	if c.FusionAPIBaseURL == "" || c.FusionAPIKey == "" {
+		return errors.New("FUSION_API_BASE_URL and FUSION_API_KEY must be configured together")
+	}
+	u, err := url.Parse(c.FusionAPIBaseURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" ||
+		u.Path != "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("FUSION_API_BASE_URL must be an http(s) origin")
+	}
+	if c.Environment == "production" && u.Scheme != "https" {
+		return errors.New("production requires HTTPS FUSION_API_BASE_URL")
+	}
+	if strings.ContainsAny(c.FusionAPIKey, " \t\r\n") {
+		return errors.New("FUSION_API_KEY must not contain whitespace")
+	}
+	return nil
+}
+
 func validateOAuthConfig(config *OAuthConfig) error {
 	if (config.Google.ClientID == "") != (config.Google.ClientSecret == "") {
 		return errors.New("OAUTH_GOOGLE_CLIENT_ID and OAUTH_GOOGLE_CLIENT_SECRET must be configured together")

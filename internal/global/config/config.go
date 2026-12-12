@@ -29,6 +29,7 @@ type Config struct {
 	MediaMaxVideoBytes                                   int64
 	MediaVideoUserQuotaBytes                             int64
 	MediaVideoUploadMiBPerSecond                         int64
+	FusionAPIBaseURL, FusionAPIKey                       string
 	OAuth                                                OAuthConfig
 }
 
@@ -66,6 +67,8 @@ func Load() (Config, error) {
 		SMTPUser: os.Getenv("SMTP_USER"), SMTPPassword: os.Getenv("SMTP_PASSWORD"), MailFrom: os.Getenv("MAIL_FROM"),
 		DiscordBotToken: os.Getenv("DISCORD_BOT_TOKEN"), DiscordChannelID: os.Getenv("DISCORD_CHANNEL_ID"),
 		DiscordPasswordResetChannelID: os.Getenv("DISCORD_PASSWORD_RESET_CHANNEL_ID"),
+		FusionAPIBaseURL:              strings.TrimRight(env("FUSION_API_BASE_URL", ""), "/"),
+		FusionAPIKey:                  os.Getenv("FUSION_API_KEY"),
 		OAuth: OAuthConfig{
 			Google: OAuthProviderConfig{ClientID: os.Getenv("OAUTH_GOOGLE_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_GOOGLE_CLIENT_SECRET")},
 			Kakao:  OAuthProviderConfig{ClientID: os.Getenv("OAUTH_KAKAO_CLIENT_ID"), ClientSecret: os.Getenv("OAUTH_KAKAO_CLIENT_SECRET")},
@@ -141,6 +144,9 @@ func Load() (Config, error) {
 	}
 	if c.TailnetHTTPOrigin != "" && !validTailnetHTTPOrigin(c.TailnetHTTPOrigin) {
 		return c, errors.New("TAILNET_HTTP_ORIGIN must be an exact HTTP .ts.net origin with a port")
+	}
+	if err = validateFusionConfig(&c); err != nil {
+		return c, err
 	}
 	if err = validateOAuthConfig(&c.OAuth); err != nil {
 		return c, err

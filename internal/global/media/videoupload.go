@@ -238,20 +238,30 @@ func (u *VideoUploads) status(upload *videoUpload) VideoUploadStatus {
 	for i := range upload.chunks {
 		chunk := &upload.chunks[i]
 		chunk.mutex.Lock()
-		if !chunk.received {
+		received := chunk.received
+		chunk.mutex.Unlock()
+		if !received {
+			// 완료된 업로드에는 할당하지 않고, 첫 누락 이후의 인덱스만 담습니다.
+			if len(missing) == 0 {
+				missing = make([]int, 0, len(upload.chunks)-i)
+			}
 			missing = append(missing, i)
 		}
-		chunk.mutex.Unlock()
-	}
-	expiresAt := time.Unix(0, upload.lastActive.Load()).Add(u.idleTTL)
-	if !upload.deadline.IsZero() && upload.deadline.Before(expiresAt) {
-		expiresAt = upload.deadline
 	}
 	return VideoUploadStatus{
 		ID: upload.id, FileName: upload.fileName, Size: upload.size,
 		ChunkSize: upload.chunkSize, ChunkCount: len(upload.chunks), MissingChunks: missing,
-		ExpiresAt: expiresAt,
+		ExpiresAt: u.expiresAt(upload),
 	}
+}
+
+// 상태 조회, 조각 수신, 주기적 정리에서 같은 만료 시각을 적용합니다.
+func (u *VideoUploads) expiresAt(upload *videoUpload) time.Time {
+	idle := time.Unix(0, upload.lastActive.Load()).Add(u.idleTTL)
+	if !upload.deadline.IsZero() && upload.deadline.Before(idle) {
+		return upload.deadline
+	}
+	return idle
 }
 
 // WriteChunk는 body에서 index번 조각(정확히 length바이트)을 읽어 파일의 제 위치에 씁니다.
@@ -367,7 +377,7 @@ func (u *VideoUploads) lookup(owner, id string) (*videoUpload, error) {
 	upload := u.uploads[id]
 	u.mutex.Unlock()
 	// 다른 사용자의 업로드는 존재 여부도 드러내지 않습니다.
-	if upload == nil || upload.owner != owner || !upload.deadline.IsZero() && !time.Now().Before(upload.deadline) {
+	if upload == nil || upload.owner != owner || !time.Now().Before(u.expiresAt(upload)) {
 		return nil, ErrVideoUploadNotFound
 	}
 	return upload, nil
@@ -406,11 +416,10 @@ func (u *VideoUploads) sweep() {
 }
 
 func (u *VideoUploads) removeIdle(now time.Time) {
-	deadline := now.Add(-u.idleTTL).UnixNano()
 	var idle []*videoUpload
 	u.mutex.Lock()
 	for _, upload := range u.uploads {
-		if upload.lastActive.Load() < deadline || !upload.deadline.IsZero() && !now.Before(upload.deadline) {
+		if !now.Before(u.expiresAt(upload)) {
 			idle = append(idle, upload)
 		}
 	}

@@ -146,3 +146,36 @@ func BenchmarkStreamJSON(b *testing.B) {
 		})
 	}
 }
+
+func TestBindJSONValidatesEntireStream(t *testing.T) {
+	router := gin.New()
+	router.POST("/", func(c *gin.Context) {
+		var body struct {
+			Name string `json:"name" binding:"required"`
+		}
+		if BindJSONWithLimit(c, &body, 32) {
+			c.Status(http.StatusNoContent)
+		}
+	})
+	const valid = `{"name":"ok"}`
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"exact limit", valid + strings.Repeat(" ", 32-len(valid)), 204},
+		{"extra whitespace", valid + strings.Repeat(" ", 33-len(valid)), 413},
+		{"second document", valid + "{}", 400},
+		{"duplicate name", `{"name":"a","n\u0061me":"b"}`, 400},
+		{"required field", "{}", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+			req.ContentLength = -1
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != tc.status {
+				t.Fatalf("got %d, want %d", w.Code, tc.status)
+			}
+		})
+	}
+}
