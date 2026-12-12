@@ -133,6 +133,21 @@ AI 분석(Fusion) 결과는 `PUT /api/v1/projects/{projectId}/versions/{versionI
 
 사용자가 직접 쓰는 이슈와 댓글은 AI 분석 검토와 별개로 저장합니다. 이슈는 영상 버전에 붙으며(`POST /api/v1/projects/{projectId}/versions/{versionId}/issues`), 제목·설명·선택 구간(`startMs`, `endMs`, 밀리초)·상태(`OPEN`, `RESOLVED`)와 작성자를 갖습니다. 목록은 `GET .../versions/{versionId}/issues` 또는 `GET .../projects/{projectId}/issues?versionId=&status=`로 보고, 단건 조회·수정·삭제는 `/api/v1/projects/{projectId}/issues/{issueId}`, 댓글은 그 아래 `/comments`와 `/comments/{commentId}`를 씁니다. 프로젝트를 볼 수 있는 팀원은 이슈와 댓글을 읽고 쓸 수 있고, 이슈는 작성자와 프로젝트 EDITOR·팀장·부팀장이 고치며 작성자와 팀장·부팀장이 지웁니다. 댓글은 작성자만 고치고 작성자와 팀장·부팀장이 지웁니다.
 
+### 자막 검수 결과
+
+작업 결과의 `analysis.subtitle_proofread`는 검수를 요청한 경우에만 포함됩니다. 예를 들어 다음 값은 1.125초부터 2.750초까지 표시되는 자막의 수정 후보입니다.
+
+```json
+{
+  "status": "partial",
+  "suggestions": [
+    {"startMs": 1125, "endMs": 2750, "original": "날씨가 조아요", "suggestion": "날씨가 좋아요"}
+  ]
+}
+```
+
+`PUT .../analysis`에는 작업 결과의 `analysis` 전체를 그대로 보냅니다. 저장 응답과 현재 버전·과거 결과 ID 조회에서는 `analysis.subtitleProofread`로 반환합니다. 후보는 시작 시각 순이며 OCR 원문의 줄바꿈을 보존합니다. 자막 검수 상태는 `succeeded`, `partial`, `failed` 중 하나입니다. 검수만 실패해도 영상 분석 결과는 유지됩니다. 자막 검수 정보가 없는 기존 결과에는 이 필드가 없습니다.
+
 ## 패키지 구조
 
 ```text

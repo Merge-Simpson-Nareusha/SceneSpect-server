@@ -36,7 +36,7 @@ func TestOpenAPISpecParsesAndDocumentsAnalysisAPI(t *testing.T) {
 			t.Errorf("missing %s %s", method, path)
 		}
 	}
-	for _, name := range []string{"FusionPayload", "FusionEvent", "AnalysisResult", "AnalysisEvent", "AnalysisReview"} {
+	for _, name := range []string{"FusionPayload", "FusionEvent", "AnalysisResult", "AnalysisEvent", "AnalysisReview", "SubtitleProofread", "SubtitleSuggestion"} {
 		if _, ok := document.Components.Schemas[name]; !ok {
 			t.Errorf("missing schema %s", name)
 		}
