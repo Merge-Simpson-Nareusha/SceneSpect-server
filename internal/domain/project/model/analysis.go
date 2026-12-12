@@ -98,20 +98,33 @@ func (s *AnalysisReviewSummary) Add(status string) {
 	}
 }
 
+type SubtitleSuggestion struct {
+	StartMS    int64  `json:"startMs"`
+	EndMS      int64  `json:"endMs"`
+	Original   string `json:"original"`
+	Suggestion string `json:"suggestion"`
+}
+
+type SubtitleProofread struct {
+	Status      string               `json:"status"`
+	Suggestions []SubtitleSuggestion `json:"suggestions"`
+}
+
 // AnalysisResult는 서비스가 결과 ID를 부여해 저장한 분석 결과 하나입니다.
 // 영상 파일 정보는 payload가 아니라 VersionID로 연결된 영상 버전에서 가져옵니다.
 type AnalysisResult struct {
-	ID            string                `json:"id"`
-	ProjectID     string                `json:"projectId"`
-	VersionID     string                `json:"versionId"`
-	SchemaVersion string                `json:"schemaVersion"`
-	IsCurrent     bool                  `json:"isCurrent"`
-	Settings      AnalysisSettings      `json:"settings"`
-	Shots         []AnalysisShot        `json:"shots"`
-	Events        []AnalysisEvent       `json:"events"`
-	Summary       AnalysisReviewSummary `json:"summary"`
-	CreatedBy     *string               `json:"createdBy"`
-	CreatedAt     time.Time             `json:"createdAt"`
+	SubtitleProofread *SubtitleProofread    `json:"subtitleProofread,omitempty"`
+	ID                string                `json:"id"`
+	ProjectID         string                `json:"projectId"`
+	VersionID         string                `json:"versionId"`
+	SchemaVersion     string                `json:"schemaVersion"`
+	IsCurrent         bool                  `json:"isCurrent"`
+	Settings          AnalysisSettings      `json:"settings"`
+	Shots             []AnalysisShot        `json:"shots"`
+	Events            []AnalysisEvent       `json:"events"`
+	Summary           AnalysisReviewSummary `json:"summary"`
+	CreatedBy         *string               `json:"createdBy"`
+	CreatedAt         time.Time             `json:"createdAt"`
 }
 
 // AnalysisOverview는 분석 이력 목록에 쓰는 요약입니다.
@@ -127,10 +140,11 @@ type AnalysisOverview struct {
 
 // NewAnalysis는 검증을 마친 Fusion payload입니다. Events의 ID와 검토 필드는 저장할 때 채웁니다.
 type NewAnalysis struct {
-	SchemaVersion string
-	Settings      AnalysisSettings
-	Shots         []AnalysisShot
-	Events        []AnalysisEvent
+	SubtitleProofread *SubtitleProofread
+	SchemaVersion     string
+	Settings          AnalysisSettings
+	Shots             []AnalysisShot
+	Events            []AnalysisEvent
 }
 
 type AnalysisReviewVersion struct {

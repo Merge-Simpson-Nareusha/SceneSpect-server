@@ -32,10 +32,11 @@ var eventIDPattern = regexp.MustCompile(`^E[0-9]{4,}$`)
 
 // Fusion payload v1.0 원문 구조입니다. 필수 필드가 빠졌는지 구분하려고 포인터를 씁니다.
 type fusionPayload struct {
-	SchemaVersion *string         `json:"schema_version"`
-	Shots         []fusionShot    `json:"shots"`
-	Events        []fusionEvent   `json:"events"`
-	Settings      *fusionSettings `json:"settings"`
+	SubtitleProofread *model.SubtitleProofread `json:"subtitle_proofread,omitempty"`
+	SchemaVersion     *string                  `json:"schema_version"`
+	Shots             []fusionShot             `json:"shots"`
+	Events            []fusionEvent            `json:"events"`
+	Settings          *fusionSettings          `json:"settings"`
 }
 
 type fusionShot struct {
@@ -137,11 +138,15 @@ func validateFusionPayload(payload fusionPayload) (model.NewAnalysis, error) {
 		return model.NewAnalysis{}, invalidf("events는 %d개 이하여야 합니다", maxAnalysisEvents)
 	}
 
+	if err := validateSubtitleProofread(payload.SubtitleProofread); err != nil {
+		return model.NewAnalysis{}, err
+	}
 	result := model.NewAnalysis{
-		SchemaVersion: *payload.SchemaVersion,
-		Settings:      settings,
-		Shots:         make([]model.AnalysisShot, 0, len(payload.Shots)),
-		Events:        make([]model.AnalysisEvent, 0, len(payload.Events)),
+		SubtitleProofread: payload.SubtitleProofread,
+		SchemaVersion:     *payload.SchemaVersion,
+		Settings:          settings,
+		Shots:             make([]model.AnalysisShot, 0, len(payload.Shots)),
+		Events:            make([]model.AnalysisEvent, 0, len(payload.Events)),
 	}
 	shotIDs := make(map[string]struct{}, len(payload.Shots))
 	for i, shot := range payload.Shots {
@@ -180,6 +185,29 @@ func validateFusionPayload(payload fusionPayload) (model.NewAnalysis, error) {
 		result.Events = append(result.Events, parsed)
 	}
 	return result, nil
+}
+
+func validateSubtitleProofread(result *model.SubtitleProofread) error {
+	if result == nil {
+		return nil
+	}
+	switch result.Status {
+	case "succeeded", "partial", "failed":
+	default:
+		return invalidf("subtitle_proofread.status가 올바르지 않습니다")
+	}
+	if result.Suggestions == nil || len(result.Suggestions) > maxAnalysisEvents {
+		return invalidf("subtitle_proofread.suggestions는 %d개 이하 배열이어야 합니다", maxAnalysisEvents)
+	}
+	for i, item := range result.Suggestions {
+		if item.StartMS < 0 || item.EndMS <= item.StartMS ||
+			!validText(strings.ReplaceAll(item.Original, "\n", " "), 1, maxTranscriptTextRunes) ||
+			!validText(strings.ReplaceAll(item.Suggestion, "\n", " "), 1, maxTranscriptTextRunes) ||
+			strings.TrimSpace(item.Original) == strings.TrimSpace(item.Suggestion) {
+			return invalidf("subtitle_proofread.suggestions[%d]의 시간 또는 문구가 올바르지 않습니다", i)
+		}
+	}
+	return nil
 }
 
 func decodeError(err error) error {

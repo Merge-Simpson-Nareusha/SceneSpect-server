@@ -18,12 +18,13 @@ import (
 // DB의 settings·shots·audio_events·transcript JSONB는 Fusion payload와 같은 snake_case 키로 저장합니다.
 // API 응답 필드 이름이 바뀌어도 저장된 값을 그대로 읽을 수 있게 API 모델과 분리합니다.
 type storedSettings struct {
-	AnalysisUnit    string   `json:"analysis_unit"`
-	SpeechUnit      string   `json:"speech_unit"`
-	Threshold       float64  `json:"threshold"`
-	YAMNetAvailable bool     `json:"yamnet_available"`
-	AudioUnit       *string  `json:"audio_unit,omitempty"`
-	AudioThreshold  *float64 `json:"audio_threshold,omitempty"`
+	SubtitleProofread *model.SubtitleProofread `json:"subtitle_proofread,omitempty"`
+	AnalysisUnit      string                   `json:"analysis_unit"`
+	SpeechUnit        string                   `json:"speech_unit"`
+	Threshold         float64                  `json:"threshold"`
+	YAMNetAvailable   bool                     `json:"yamnet_available"`
+	AudioUnit         *string                  `json:"audio_unit,omitempty"`
+	AudioThreshold    *float64                 `json:"audio_threshold,omitempty"`
 }
 
 type storedShot struct {
@@ -52,7 +53,9 @@ const analysisResultColumns = `r.id,r.project_id,r.version_id,r.schema_version,r
 
 // SaveAnalysis는 새 결과 ID와 이벤트 ID를 부여해 저장하고, 같은 버전의 이전 결과는 이력으로 돌립니다.
 func (r *PostgresRepository) SaveAnalysis(ctx context.Context, userID, projectID, versionID string, input model.NewAnalysis) (model.AnalysisResult, error) {
-	settings, err := json.Marshal(toStoredSettings(input.Settings))
+	stored := toStoredSettings(input.Settings)
+	stored.SubtitleProofread = input.SubtitleProofread
+	settings, err := json.Marshal(stored)
 	if err != nil {
 		return model.AnalysisResult{}, err
 	}
@@ -65,15 +68,16 @@ func (r *PostgresRepository) SaveAnalysis(ctx context.Context, userID, projectID
 		return model.AnalysisResult{}, err
 	}
 	result := model.AnalysisResult{
-		ID:            uuid.NewString(),
-		ProjectID:     projectID,
-		VersionID:     versionID,
-		SchemaVersion: input.SchemaVersion,
-		IsCurrent:     true,
-		Settings:      input.Settings,
-		Shots:         input.Shots,
-		Events:        make([]model.AnalysisEvent, len(input.Events)),
-		CreatedBy:     &userID,
+		ID:                uuid.NewString(),
+		ProjectID:         projectID,
+		VersionID:         versionID,
+		SchemaVersion:     input.SchemaVersion,
+		SubtitleProofread: input.SubtitleProofread,
+		IsCurrent:         true,
+		Settings:          input.Settings,
+		Shots:             input.Shots,
+		Events:            make([]model.AnalysisEvent, len(input.Events)),
+		CreatedBy:         &userID,
 	}
 	rows := make([][]any, len(input.Events))
 	for i, event := range input.Events {
@@ -155,7 +159,7 @@ func (r *PostgresRepository) analysis(ctx context.Context, query string, args ..
 	if err != nil {
 		return model.AnalysisResult{}, normalizeError(err)
 	}
-	if result.Settings, err = fromStoredSettings(settings); err != nil {
+	if result.Settings, result.SubtitleProofread, err = fromStoredSettings(settings); err != nil {
 		return model.AnalysisResult{}, err
 	}
 	if result.Shots, err = fromStoredShots(shots); err != nil {
@@ -338,10 +342,10 @@ func toStoredSettings(settings model.AnalysisSettings) storedSettings {
 	}
 }
 
-func fromStoredSettings(raw []byte) (model.AnalysisSettings, error) {
+func fromStoredSettings(raw []byte) (model.AnalysisSettings, *model.SubtitleProofread, error) {
 	var stored storedSettings
 	if err := json.Unmarshal(raw, &stored); err != nil {
-		return model.AnalysisSettings{}, err
+		return model.AnalysisSettings{}, nil, err
 	}
 	return model.AnalysisSettings{
 		AnalysisUnit:    stored.AnalysisUnit,
@@ -350,7 +354,7 @@ func fromStoredSettings(raw []byte) (model.AnalysisSettings, error) {
 		YAMNetAvailable: stored.YAMNetAvailable,
 		AudioUnit:       stored.AudioUnit,
 		AudioThreshold:  stored.AudioThreshold,
-	}, nil
+	}, stored.SubtitleProofread, nil
 }
 
 func fromStoredShots(raw []byte) ([]model.AnalysisShot, error) {

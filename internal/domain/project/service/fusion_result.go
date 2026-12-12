@@ -1,18 +1,56 @@
 package service
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"math"
+	"slices"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/project/model"
 )
 
 type fusionResultResponse struct {
-	Shots               []fusionShot          `json:"shots"`
-	Events              []fusionResultEvent   `json:"events"`
-	SuppressedEvents    []fusionResultEvent   `json:"suppressed_events"`
-	DecodeFailedWindows []struct{}            `json:"decode_failed_windows"`
-	Settings            *fusionResultSettings `json:"settings"`
+	SubtitleProofread   *fusionSubtitleProofread `json:"subtitle_proofread"`
+	Shots               []fusionShot             `json:"shots"`
+	Events              []fusionResultEvent      `json:"events"`
+	SuppressedEvents    []fusionResultEvent      `json:"suppressed_events"`
+	DecodeFailedWindows []struct{}               `json:"decode_failed_windows"`
+	Settings            *fusionResultSettings    `json:"settings"`
+}
+
+type fusionSubtitleProofread struct {
+	Status      string `json:"status"`
+	Suggestions []struct {
+		Start         *float64 `json:"start"`
+		End           *float64 `json:"end"`
+		Text          string   `json:"text"`
+		SuggestedText string   `json:"suggested_text"`
+	} `json:"suggestions"`
+}
+
+func (r *fusionSubtitleProofread) toSceneSpect() (*model.SubtitleProofread, error) {
+	if r == nil {
+		return nil, nil
+	}
+	if len(r.Suggestions) > maxAnalysisEvents {
+		return nil, model.ErrFusionResponse
+	}
+	result := &model.SubtitleProofread{Status: r.Status, Suggestions: make([]model.SubtitleSuggestion, 0, len(r.Suggestions))}
+	for _, row := range r.Suggestions {
+		if row.Start == nil || row.End == nil || *row.Start < 0 || *row.End <= *row.Start ||
+			math.Round(*row.End*1000) >= float64(math.MaxInt64) {
+			return nil, model.ErrFusionResponse
+		}
+		result.Suggestions = append(result.Suggestions, model.SubtitleSuggestion{
+			StartMS: int64(math.Round(*row.Start * 1000)), EndMS: int64(math.Round(*row.End * 1000)),
+			Original: row.Text, Suggestion: row.SuggestedText,
+		})
+	}
+	slices.SortStableFunc(result.Suggestions, func(a, b model.SubtitleSuggestion) int {
+		return cmp.Compare(a.StartMS, b.StartMS)
+	})
+	return result, nil
 }
 
 type fusionResultEvent struct {
@@ -63,7 +101,11 @@ func (r fusionResultResponse) toSceneSpect() (model.FusionResult, error) {
 	}
 
 	// 저장 API의 검증기를 재사용해 임계값, 타임코드, 근거와 보류 구간을 검증합니다.
-	payload := fusionPayload{SchemaVersion: &version, Shots: r.Shots, Events: events, Settings: &settings}
+	subtitles, err := r.SubtitleProofread.toSceneSpect()
+	if err != nil {
+		return model.FusionResult{}, err
+	}
+	payload := fusionPayload{SchemaVersion: &version, Shots: r.Shots, Events: events, Settings: &settings, SubtitleProofread: subtitles}
 	if _, err := validateFusionPayload(payload); err != nil {
 		return model.FusionResult{}, model.ErrFusionResponse
 	}
