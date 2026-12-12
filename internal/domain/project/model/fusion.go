@@ -18,10 +18,15 @@ var (
 	ErrFusionNotFinished = errors.New("완료된 분석 결과가 없습니다")
 )
 
+type FusionOptions struct {
+	SubtitleProofread bool
+}
+
 type FusionJob struct {
-	ID        string  `json:"analysisId"`
-	Status    string  `json:"status"`
-	ErrorCode *string `json:"errorCode,omitempty"`
+	ID             string  `json:"analysisId"`
+	Status         string  `json:"status"`
+	SubtitleStatus string  `json:"subtitleStatus,omitempty"`
+	ErrorCode      *string `json:"errorCode,omitempty"`
 }
 
 type FusionResult struct {

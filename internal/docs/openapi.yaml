@@ -3062,19 +3062,33 @@ paths:
     post:
       tags: [Projects]
       summary: 영상 버전의 Fusion 분석 요청
-      description: 저장된 버전 영상을 Fusion에 전송합니다. 프로젝트 편집 권한이 필요하며 본문은 사용하지 않습니다.
+      description: 저장된 버전 영상을 Fusion에 전송합니다. 프로젝트 편집 권한이 필요합니다. 본문이나 옵션을 생략하면 자막 검수를 요청하지 않습니다.
       security: [{ BearerAuth: [] }]
+      requestBody:
+        required: false
+        description: 최대 1 KiB의 JSON 객체입니다. 동일한 필드를 두 번 보낼 수 없습니다.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                subtitleProofread:
+                  type: boolean
+                  default: false
+                  description: true일 때만 Fusion multipart에 subtitle_proofread=true를 포함합니다.
+            example: { subtitleProofread: true }
       responses:
         '202':
           description: 분석 작업 접수
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FusionJobResponse' }
-        '400': { description: 분석할 수 없는 영상 }
+        '400': { description: 잘못된 분석 옵션 또는 분석할 수 없는 영상 }
         '401': { description: SceneSpect 인증 필요 }
         '403': { description: 프로젝트 편집 권한 없음 }
         '404': { description: 프로젝트, 버전 또는 영상 파일을 찾을 수 없음 }
-        '413': { description: Fusion의 영상 크기 또는 길이 한도 초과 }
+        '413': { description: 요청 본문 1 KiB 초과 또는 Fusion 영상 크기·길이 한도 초과 }
         '415': { description: Fusion에서 지원하지 않는 영상 형식 }
         '429': { description: Fusion 분석 대기열 가득 참 }
         '502': { description: Fusion 서버 응답 오류 }
@@ -4586,6 +4600,10 @@ components:
           required: [analysisId, status]
           properties:
             analysisId: { type: string, pattern: '^[0-9a-f]{32}$' }
+            subtitleStatus:
+              type: string
+              enum: [not_requested, pending, succeeded, partial, failed]
+              description: 영상 분석과 별개인 자막 검수 상태입니다. Fusion이 제공하지 않으면 생략됩니다.
             status: { type: string, enum: [queued, running, succeeded, failed] }
             errorCode: { type: string, example: analysis_timeout }
     SubtitleProofread:
