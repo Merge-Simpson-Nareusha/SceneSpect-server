@@ -527,3 +527,58 @@ func BenchmarkVideoUploadStatus(b *testing.B) {
 		})
 	}
 }
+
+func TestVideoUploadIdleExpiryBeforeSweep(t *testing.T) {
+	uploads, store := newTestVideoUploads(t)
+	status, err := uploads.Start(t.Context(), "user", "idle.mp4", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploads.uploads[status.ID].lastActive.Store(time.Now().Add(-uploads.idleTTL - time.Second).UnixNano())
+	if _, err := uploads.Status("user", status.ID); !errors.Is(err, ErrVideoUploadNotFound) {
+		t.Errorf("expired status: %v", err)
+	}
+	body := bytes.NewReader(testVideo(100))
+	if err := uploads.WriteChunk("user", status.ID, 0, body, 100); !errors.Is(err, ErrVideoUploadNotFound) || body.Len() != 100 {
+		t.Errorf("expired write: %v, unread %d", err, body.Len())
+	}
+	uploads.removeIdle(time.Now())
+	if len(temporaryUploadFiles(t, store)) != 0 || uploads.active != 0 || len(uploads.owners) != 0 {
+		t.Fatal("expired upload was not released")
+	}
+}
+
+func TestVideoUploadTruncatedChunkCanBeRetried(t *testing.T) {
+	uploads, store := newTestVideoUploads(t)
+	data := testVideo(testChunkSize + 271)
+	status, err := uploads.Start(t.Context(), "user", "retry.mp4", int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(i int, body []byte) error {
+		return uploads.WriteChunk("user", status.ID, i, bytes.NewReader(body), int64(len(chunkOf(data, i))))
+	}
+	if err := put(1, chunkOf(data, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := put(0, data[:100]); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("truncated chunk: %v", err)
+	}
+	if _, err := uploads.Complete(t.Context(), "user", status.ID); !errors.Is(err, ErrVideoUploadIncomplete) {
+		t.Fatalf("premature completion: %v", err)
+	}
+	progress, err := uploads.Status("user", status.ID)
+	if err != nil || len(progress.MissingChunks) != 1 || progress.MissingChunks[0] != 0 {
+		t.Fatalf("expected missing chunk 0, got %+v, %v", progress, err)
+	}
+	if err := put(0, chunkOf(data, 0)); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := uploads.Complete(t.Context(), "user", status.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(readSaved(t, store, saved.URL), data) || len(temporaryUploadFiles(t, store)) != 0 {
+		t.Fatal("retry did not produce a single intact file")
+	}
+}
