@@ -3,12 +3,14 @@ package response
 import (
 	"bufio"
 	"encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"sync"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 	"github.com/gin-gonic/gin/render"
 )
 
@@ -52,13 +54,19 @@ func BindJSONWithLimit(c *gin.Context, destination any, limit int64) bool {
 		return false
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
-	if err := c.ShouldBindJSON(destination); err != nil {
+	// 첫 값 뒤의 공백까지 읽어 길이 미지정 본문에도 같은 상한을 적용합니다.
+	err := jsonv2.UnmarshalRead(c.Request.Body, destination, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false))
+	if err != nil {
 		status := http.StatusBadRequest
 		var maxBytesError *http.MaxBytesError
 		if errors.As(err, &maxBytesError) {
 			status = http.StatusRequestEntityTooLarge
 		}
 		RespondError(c, status, ErrInvalid)
+		return false
+	}
+	if binding.Validator != nil && binding.Validator.ValidateStruct(destination) != nil {
+		RespondError(c, http.StatusBadRequest, ErrInvalid)
 		return false
 	}
 	return true
