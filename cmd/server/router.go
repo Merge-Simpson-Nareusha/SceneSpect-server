@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"runtime/debug"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -20,7 +21,12 @@ import (
 // # HTTP 라우터 구성 기능
 func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.TeamHandler, projectHandler *projecthandler.ProjectHandler, mediaHandler *mediahandler.Handler) *gin.Engine {
 	r := gin.New()
-	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}), gin.CustomRecoveryWithWriter(nil, recoverRequest), authHandler.CORS())
+	r.Use(
+		gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}),
+		gin.CustomRecoveryWithWriter(nil, recoverRequest),
+		protectAPIResponse,
+		authHandler.CORS(),
+	)
 	r.GET("/healthz", authHandler.Health)
 
 	api := r.Group("/api/v1")
@@ -66,6 +72,15 @@ func newRouter(authHandler *authhandler.AuthHandler, teamHandler *teamhandler.Te
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "scope": "admin"})
 	})
 	return r
+}
+
+// 프록시를 거치지 않는 API 응답에도 세션 정보와 서명된 영상 주소가 담길 수 있습니다.
+func protectAPIResponse(c *gin.Context) {
+	if strings.HasPrefix(c.Request.URL.Path, "/api/v1/") {
+		c.Header("Cache-Control", "no-store")
+		c.Header("X-Content-Type-Options", "nosniff")
+	}
+	c.Next()
 }
 
 // 패닉 로그에서 쿠키와 OAuth 콜백 인자가 노출되지 않도록 라우트 패턴과 스택만 기록합니다.
