@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/render"
@@ -70,9 +71,17 @@ func StreamJSON(c *gin.Context, status int, value any) {
 
 type streamingJSON struct{ value any }
 
+var jsonWriters = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, 32<<10) }}
+
 func (r streamingJSON) Render(w http.ResponseWriter) error {
 	r.WriteContentType(w)
-	writer := bufio.NewWriterSize(w, 32<<10)
+	writer := jsonWriters.Get().(*bufio.Writer)
+	writer.Reset(w)
+	defer func() {
+		// 인코딩이나 전송에 실패해도 요청 참조와 미전송 데이터는 다음 응답으로 넘기지 않습니다.
+		writer.Reset(nil)
+		jsonWriters.Put(writer)
+	}()
 	if err := jsonv2.MarshalWrite(writer, r.value, json.DefaultOptionsV1()); err != nil {
 		return err
 	}

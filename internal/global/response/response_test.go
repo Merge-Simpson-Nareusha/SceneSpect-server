@@ -2,6 +2,9 @@ package response
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,5 +78,71 @@ func TestStreamJSONMatchesStandardJSON(t *testing.T) {
 	}
 	if !bytes.Equal(stream.Body.Bytes(), standard.Body.Bytes()) {
 		t.Fatalf("JSON differs from standard output (stream %d bytes, standard %d bytes)", stream.Body.Len(), standard.Body.Len())
+	}
+}
+
+type failedWriter struct{ *httptest.ResponseRecorder }
+
+func (failedWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestStreamJSONIsolatesResponsesAfterFailure(t *testing.T) {
+	for i := range 16 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			value := fmt.Sprintf("response-%d", i)
+			for range 50 {
+				failed := streamingJSON{value: []string{value, strings.Repeat("x", 40000)}}
+				if err := failed.Render(failedWriter{httptest.NewRecorder()}); !errors.Is(err, io.ErrClosedPipe) {
+					t.Fatalf("write error = %v", err)
+				}
+				next := httptest.NewRecorder()
+				if err := (streamingJSON{value: value}).Render(next); err != nil {
+					t.Fatal(err)
+				}
+				if next.Body.String() != fmt.Sprintf("%q", value) {
+					t.Fatal("response contains data from another request")
+				}
+			}
+		})
+	}
+}
+
+type countWriter struct {
+	header http.Header
+	writes int
+	bytes  int
+}
+
+func (w *countWriter) Header() http.Header { return w.header }
+func (w *countWriter) WriteHeader(int)     {}
+func (w *countWriter) Write(p []byte) (int, error) {
+	w.writes++
+	w.bytes += len(p)
+	return len(p), nil
+}
+
+func BenchmarkStreamJSON(b *testing.B) {
+	for _, n := range []int{0, 10, 1000} {
+		b.Run(fmt.Sprintf("issues-%d", n), func(b *testing.B) {
+			type issue struct {
+				Title       string `json:"title"`
+				Description string `json:"description"`
+				StartMS     int    `json:"startMs"`
+			}
+			items := make([]issue, n)
+			for i := range items {
+				items[i] = issue{"영상 검토", strings.Repeat("자막 확인 <&> ", 8), i * 1000}
+			}
+			r := streamingJSON{gin.H{"issues": items}}
+			w := &countWriter{header: make(http.Header)}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := r.Render(w); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(w.writes)/float64(b.N), "writes/op")
+			b.ReportMetric(float64(w.bytes)/float64(b.N), "body-B/op")
+		})
 	}
 }
