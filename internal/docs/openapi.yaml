@@ -4089,9 +4089,9 @@ paths:
                 uploadId: "550e8400-e29b-41d4-a716-446655440030"
                 fileName: "clip.mp4"
                 sizeBytes: 31457280
-                chunkSizeBytes: 8388608
-                chunkCount: 4
-                missingChunks: [0, 1, 2, 3]
+                chunkSizeBytes: 16777216
+                chunkCount: 2
+                missingChunks: [0, 1]
                 expiresAt: "2026-11-10T12:00:00Z"
         '400':
           description: 파일명 또는 파일 크기가 올바르지 않음
@@ -4147,9 +4147,9 @@ paths:
                 uploadId: "550e8400-e29b-41d4-a716-446655440030"
                 fileName: "clip.mp4"
                 sizeBytes: 31457280
-                chunkSizeBytes: 8388608
-                chunkCount: 4
-                missingChunks: [2, 3]
+                chunkSizeBytes: 16777216
+                chunkCount: 2
+                missingChunks: [1]
                 expiresAt: "2026-11-10T12:00:00Z"
         '401':
           description: 인증 정보가 없거나 올바르지 않음
