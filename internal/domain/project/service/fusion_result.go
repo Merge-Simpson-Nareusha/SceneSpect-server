@@ -13,6 +13,8 @@ type fusionResultResponse struct {
 	SuppressedEvents    []fusionResultEvent   `json:"suppressed_events"`
 	DecodeFailedWindows []struct{}            `json:"decode_failed_windows"`
 	Settings            *fusionResultSettings `json:"settings"`
+
+	SubtitleProofread *fusionSubtitles `json:"subtitle_proofread"`
 }
 
 type fusionResultEvent struct {
@@ -63,7 +65,11 @@ func (r fusionResultResponse) toSceneSpect() (model.FusionResult, error) {
 	}
 
 	// 저장 API의 검증기를 재사용해 임계값, 타임코드, 근거와 보류 구간을 검증합니다.
-	payload := fusionPayload{SchemaVersion: &version, Shots: r.Shots, Events: events, Settings: &settings}
+	subtitles, err := r.SubtitleProofread.payload()
+	if err != nil {
+		return model.FusionResult{}, err
+	}
+	payload := fusionPayload{SchemaVersion: &version, Shots: r.Shots, Events: events, Settings: &settings, SubtitleProofread: subtitles}
 	if _, err := validateFusionPayload(payload); err != nil {
 		return model.FusionResult{}, model.ErrFusionResponse
 	}

@@ -98,6 +98,20 @@ func (s *AnalysisReviewSummary) Add(status string) {
 	}
 }
 
+// SubtitleProofread는 영상 전체 분석과 별개로 완료되거나 실패할 수 있습니다.
+type SubtitleProofread struct {
+	Status      string               `json:"status"`
+	Suggestions []SubtitleSuggestion `json:"suggestions"`
+}
+
+type SubtitleSuggestion struct {
+	// 0초에 시작하는 자막과 누락된 시각을 구분합니다.
+	StartMS    *int64 `json:"startMs"`
+	EndMS      *int64 `json:"endMs"`
+	Original   string `json:"original"`
+	Suggestion string `json:"suggestion"`
+}
+
 // AnalysisResult는 서비스가 결과 ID를 부여해 저장한 분석 결과 하나입니다.
 // 영상 파일 정보는 payload가 아니라 VersionID로 연결된 영상 버전에서 가져옵니다.
 type AnalysisResult struct {
@@ -112,6 +126,8 @@ type AnalysisResult struct {
 	Summary       AnalysisReviewSummary `json:"summary"`
 	CreatedBy     *string               `json:"createdBy"`
 	CreatedAt     time.Time             `json:"createdAt"`
+
+	SubtitleProofread *SubtitleProofread `json:"subtitleProofread,omitempty"`
 }
 
 // AnalysisOverview는 분석 이력 목록에 쓰는 요약입니다.
@@ -131,6 +147,8 @@ type NewAnalysis struct {
 	Settings      AnalysisSettings
 	Shots         []AnalysisShot
 	Events        []AnalysisEvent
+
+	SubtitleProofread *SubtitleProofread
 }
 
 type AnalysisReviewVersion struct {
