@@ -37,7 +37,7 @@ func NewFusionAnalysisService(repository fusionProjectRepository, openVideo func
 	}
 }
 
-func (s *FusionAnalysisService) Start(ctx context.Context, userID, projectID, versionID string) (model.FusionJob, error) {
+func (s *FusionAnalysisService) Start(ctx context.Context, userID, projectID, versionID string, options model.FusionOptions) (model.FusionJob, error) {
 	version, err := s.videoVersion(ctx, userID, projectID, versionID, true)
 	if err != nil {
 		return model.FusionJob{}, err
@@ -68,7 +68,7 @@ func (s *FusionAnalysisService) Start(ctx context.Context, userID, projectID, ve
 		return model.FusionJob{}, model.ErrFusionVideoLimit
 	}
 	externalID := fusionExternalID(version)
-	job, err := s.client.submit(ctx, file, info.Size(), externalID)
+	job, err := s.client.submit(ctx, file, info.Size(), externalID, options)
 	if err != nil {
 		return model.FusionJob{}, err
 	}

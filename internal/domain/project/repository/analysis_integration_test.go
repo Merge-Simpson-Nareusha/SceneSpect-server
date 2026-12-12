@@ -276,3 +276,40 @@ func TestFusionPayloadRoundTrip(t *testing.T) {
 		t.Fatalf("response must not carry video metadata: %s", body)
 	}
 }
+
+func TestSubtitleResultPersistsPerAnalysis(t *testing.T) {
+	pool := analysisTestPool(t)
+	f := newAnalysisFixture(t, pool)
+	repo := NewPostgresRepository(pool)
+	ctx := t.Context()
+	input := sampleNewAnalysis(model.LabelPhysicalViolenceCandidate)
+	input.SubtitleProofread = &model.SubtitleProofread{Status: "succeeded", Suggestions: []model.SubtitleSuggestion{
+		{StartMS: new(int64(0)), EndMS: new(int64(1250)), Original: "안녕\n하세여", Suggestion: "안녕\n하세요"},
+	}}
+	check := func(got model.AnalysisResult, err error) {
+		t.Helper()
+		s := got.SubtitleProofread
+		if err != nil || s == nil || s.Status != "succeeded" || len(s.Suggestions) != 1 {
+			t.Fatalf("missing subtitles: %v", err)
+		}
+		row := s.Suggestions[0]
+		if *row.StartMS != 0 || *row.EndMS != 1250 || row.Original != "안녕\n하세여" || row.Suggestion != "안녕\n하세요" {
+			t.Fatalf("unexpected subtitle: %+v", row)
+		}
+	}
+	first, err := repo.SaveAnalysis(ctx, f.leader, f.project, f.version, input)
+	check(first, err)
+	check(repo.CurrentAnalysis(ctx, f.project, f.version))
+	input.SubtitleProofread = nil
+	if _, err = repo.SaveAnalysis(ctx, f.leader, f.project, f.version, input); err != nil {
+		t.Fatal(err)
+	}
+	current, err := repo.CurrentAnalysis(ctx, f.project, f.version)
+	if err != nil || current.SubtitleProofread != nil || current.ID == first.ID {
+		t.Fatalf("subtitles leaked into another analysis: %v", err)
+	}
+	check(repo.AnalysisByID(ctx, f.project, first.ID))
+	if _, err = repo.AnalysisByID(ctx, uuid.NewString(), first.ID); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("wrong project: %v", err)
+	}
+}

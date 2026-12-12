@@ -76,6 +76,9 @@ func TestFusionAnalysisRoundTrip(t *testing.T) {
 			if got := r.FormValue("external_id"); got != externalID {
 				t.Errorf("external_id = %q, want %q", got, externalID)
 			}
+			if _, present := r.MultipartForm.Value["subtitle_proofread"]; present {
+				t.Error("legacy request contains a subtitle flag")
+			}
 			w.WriteHeader(http.StatusAccepted)
 			json.NewEncoder(w).Encode(fusionJobResponse{ID: jobID, Status: "queued", ExternalID: externalID})
 		case "GET /v1/analyses/" + jobID:
@@ -99,10 +102,10 @@ func TestFusionAnalysisRoundTrip(t *testing.T) {
 		return os.Open(filename)
 	}, upstream.URL, apiKey)
 	ctx := context.Background()
-	if _, err := service.Start(ctx, "viewer", projectID, versionID); !errors.Is(err, model.ErrForbidden) {
+	if _, err := service.Start(ctx, "viewer", projectID, versionID, model.FusionOptions{SubtitleProofread: true}); !errors.Is(err, model.ErrForbidden) {
 		t.Fatalf("viewer Start err = %v, want ErrForbidden", err)
 	}
-	job, err := service.Start(ctx, "editor", projectID, versionID)
+	job, err := service.Start(ctx, "editor", projectID, versionID, model.FusionOptions{})
 	if err != nil || job.ID != jobID || job.Status != "queued" {
 		t.Fatalf("Start = %+v, %v", job, err)
 	}
@@ -212,7 +215,7 @@ func TestFusionSubmitDoesNotReplayVideo(t *testing.T) {
 			}))
 			defer srv.Close()
 			service := NewFusionAnalysisService(nil, nil, srv.URL, "fixture")
-			_, err := service.client.submit(t.Context(), video, 7, "test")
+			_, err := service.client.submit(t.Context(), video, 7, "test", model.FusionOptions{})
 			if !errors.Is(err, tc.want) || requests.Load() != 1 {
 				t.Fatalf("requests=%d err=%v", requests.Load(), err)
 			}
@@ -270,7 +273,7 @@ func TestFusionLargeUploadEarlyRejection(t *testing.T) {
 	if err := video.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.submit(t.Context(), video, fusionExpectContinueBytes, "test")
+	_, err = client.submit(t.Context(), video, fusionExpectContinueBytes, "test", model.FusionOptions{SubtitleProofread: true})
 	if !errors.Is(err, model.ErrFusionQueueFull) {
 		t.Fatalf("early rejection: %v", err)
 	}
@@ -334,5 +337,58 @@ func TestFusionCombinedSizeIncludesSuppressedEvents(t *testing.T) {
 	result.SuppressedEvents[0].TranscriptSpan = spans
 	if _, err := result.toSceneSpect(); !errors.Is(err, model.ErrFusionResponse) {
 		t.Fatalf("combined result exceeds limit: %v", err)
+	}
+}
+
+func TestFusionSubtitleRequest(t *testing.T) {
+	const projectID = "a70177ef-ff9d-483d-b286-e65d245d6bb0"
+	const versionID = "7b9134a0-eef9-4d75-be69-0efc5f1c25d4"
+	const jobID = "8a9bd5d4e92347e994d3c714e9e917d4"
+	const externalID = projectID + ":" + versionID
+	path := filepath.Join(t.TempDir(), "source.mp4")
+	if err := os.WriteFile(path, []byte("video data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /ready":
+			w.WriteHeader(http.StatusOK)
+		case "GET /v1/capabilities":
+			io.WriteString(w, `{"max_upload_bytes":1024}`)
+		case "POST /v1/analyses":
+			file, header, err := r.FormFile("video")
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			defer file.Close()
+			data, err := io.ReadAll(file)
+			if err != nil || string(data) != "video data" || header.Filename != "video.mp4" || r.ContentLength <= int64(len(data)) {
+				t.Error("video multipart content or size changed")
+			}
+			if r.FormValue("external_id") != externalID || r.FormValue("subtitle_proofread") != "true" || len(r.MultipartForm.Value["subtitle_proofread"]) != 1 {
+				t.Error("unexpected multipart fields")
+			}
+			w.WriteHeader(http.StatusAccepted)
+			json.NewEncoder(w).Encode(fusionJobResponse{ID: jobID, ExternalID: externalID, Status: "queued", SubtitleStatus: "pending"})
+		case "GET /v1/analyses/" + jobID:
+			json.NewEncoder(w).Encode(fusionJobResponse{ID: jobID, ExternalID: externalID, Status: "succeeded", SubtitleStatus: "partial"})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	s := NewFusionAnalysisService(fusionTestRepository{}, func(string) (*os.File, error) { return os.Open(path) }, server.URL, "fixture")
+	job, err := s.Start(t.Context(), "editor", projectID, versionID, model.FusionOptions{SubtitleProofread: true})
+	if err != nil || job.SubtitleStatus != "pending" {
+		t.Fatalf("start: %+v %v", job, err)
+	}
+	job, err = s.Status(t.Context(), "viewer", projectID, versionID, job.ID)
+	if err != nil || job.Status != "succeeded" || job.SubtitleStatus != "partial" {
+		t.Fatalf("status: %+v %v", job, err)
+	}
+	if (fusionJobResponse{ID: jobID, Status: "queued", SubtitleStatus: "unknown"}).valid() {
+		t.Error("unknown subtitle status accepted")
 	}
 }

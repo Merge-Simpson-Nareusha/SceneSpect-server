@@ -35,13 +35,19 @@ type fusionClient struct {
 }
 
 type fusionJobResponse struct {
-	ID         string  `json:"analysis_id"`
-	Status     string  `json:"status"`
-	ErrorCode  *string `json:"error_code"`
-	ExternalID string  `json:"external_id"`
+	ID             string  `json:"analysis_id"`
+	Status         string  `json:"status"`
+	ErrorCode      *string `json:"error_code"`
+	ExternalID     string  `json:"external_id"`
+	SubtitleStatus string  `json:"subtitle_status"`
 }
 
 func (j fusionJobResponse) valid() bool {
+	switch j.SubtitleStatus {
+	case "", "not_requested", "pending", "succeeded", "partial", "failed":
+	default:
+		return false
+	}
 	switch j.Status {
 	case "queued", "running", "succeeded", "failed":
 		return fusionJobID.MatchString(j.ID)
@@ -51,7 +57,7 @@ func (j fusionJobResponse) valid() bool {
 }
 
 func (j fusionJobResponse) publicJob() model.FusionJob {
-	return model.FusionJob{ID: j.ID, Status: j.Status, ErrorCode: j.ErrorCode}
+	return model.FusionJob{ID: j.ID, Status: j.Status, ErrorCode: j.ErrorCode, SubtitleStatus: j.SubtitleStatus}
 }
 
 func (c *fusionClient) ready(ctx context.Context) error {
@@ -72,12 +78,17 @@ func (c *fusionClient) maxUploadBytes(ctx context.Context) (int64, error) {
 	return capabilities.MaxUploadBytes, nil
 }
 
-func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, externalID string) (fusionJobResponse, error) {
+func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, externalID string, options model.FusionOptions) (fusionJobResponse, error) {
 	var job fusionJobResponse
 	var framing bytes.Buffer
 	form := multipart.NewWriter(&framing)
 	if err := form.WriteField("external_id", externalID); err != nil {
 		return job, err
+	}
+	if options.SubtitleProofread {
+		if err := form.WriteField("subtitle_proofread", "true"); err != nil {
+			return job, err
+		}
 	}
 	// 원본 파일명은 전송하지 않습니다. 저장소에 보관된 영상은 MP4입니다.
 	if _, err := form.CreateFormFile("video", "video.mp4"); err != nil {

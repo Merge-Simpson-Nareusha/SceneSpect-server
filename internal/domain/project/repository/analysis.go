@@ -24,6 +24,20 @@ type storedSettings struct {
 	YAMNetAvailable bool     `json:"yamnet_available"`
 	AudioUnit       *string  `json:"audio_unit,omitempty"`
 	AudioThreshold  *float64 `json:"audio_threshold,omitempty"`
+
+	Subtitles *storedSubtitles `json:"subtitle_proofread,omitempty"`
+}
+
+type storedSubtitles struct {
+	Status      string             `json:"status"`
+	Suggestions []storedSuggestion `json:"suggestions"`
+}
+
+type storedSuggestion struct {
+	StartMS    *int64 `json:"start_ms"`
+	EndMS      *int64 `json:"end_ms"`
+	Original   string `json:"original"`
+	Suggestion string `json:"suggestion"`
 }
 
 type storedShot struct {
@@ -52,7 +66,7 @@ const analysisResultColumns = `r.id,r.project_id,r.version_id,r.schema_version,r
 
 // SaveAnalysis는 새 결과 ID와 이벤트 ID를 부여해 저장하고, 같은 버전의 이전 결과는 이력으로 돌립니다.
 func (r *PostgresRepository) SaveAnalysis(ctx context.Context, userID, projectID, versionID string, input model.NewAnalysis) (model.AnalysisResult, error) {
-	settings, err := json.Marshal(toStoredSettings(input.Settings))
+	settings, err := json.Marshal(toStoredSettings(input.Settings, input.SubtitleProofread))
 	if err != nil {
 		return model.AnalysisResult{}, err
 	}
@@ -65,15 +79,16 @@ func (r *PostgresRepository) SaveAnalysis(ctx context.Context, userID, projectID
 		return model.AnalysisResult{}, err
 	}
 	result := model.AnalysisResult{
-		ID:            uuid.NewString(),
-		ProjectID:     projectID,
-		VersionID:     versionID,
-		SchemaVersion: input.SchemaVersion,
-		IsCurrent:     true,
-		Settings:      input.Settings,
-		Shots:         input.Shots,
-		Events:        make([]model.AnalysisEvent, len(input.Events)),
-		CreatedBy:     &userID,
+		SubtitleProofread: input.SubtitleProofread,
+		ID:                uuid.NewString(),
+		ProjectID:         projectID,
+		VersionID:         versionID,
+		SchemaVersion:     input.SchemaVersion,
+		IsCurrent:         true,
+		Settings:          input.Settings,
+		Shots:             input.Shots,
+		Events:            make([]model.AnalysisEvent, len(input.Events)),
+		CreatedBy:         &userID,
 	}
 	rows := make([][]any, len(input.Events))
 	for i, event := range input.Events {
@@ -155,7 +170,7 @@ func (r *PostgresRepository) analysis(ctx context.Context, query string, args ..
 	if err != nil {
 		return model.AnalysisResult{}, normalizeError(err)
 	}
-	if result.Settings, err = fromStoredSettings(settings); err != nil {
+	if result.Settings, result.SubtitleProofread, err = fromStoredSettings(settings); err != nil {
 		return model.AnalysisResult{}, err
 	}
 	if result.Shots, err = fromStoredShots(shots); err != nil {
@@ -327,8 +342,8 @@ func finishAnalysisEvent(event *model.AnalysisEvent, audio, transcript []byte) e
 	return nil
 }
 
-func toStoredSettings(settings model.AnalysisSettings) storedSettings {
-	return storedSettings{
+func toStoredSettings(settings model.AnalysisSettings, subtitles *model.SubtitleProofread) storedSettings {
+	stored := storedSettings{
 		AnalysisUnit:    settings.AnalysisUnit,
 		SpeechUnit:      settings.SpeechUnit,
 		Threshold:       settings.Threshold,
@@ -336,12 +351,28 @@ func toStoredSettings(settings model.AnalysisSettings) storedSettings {
 		AudioUnit:       settings.AudioUnit,
 		AudioThreshold:  settings.AudioThreshold,
 	}
+	if subtitles != nil {
+		rows := make([]storedSuggestion, len(subtitles.Suggestions))
+		for i, item := range subtitles.Suggestions {
+			rows[i] = storedSuggestion(item)
+		}
+		stored.Subtitles = &storedSubtitles{Status: subtitles.Status, Suggestions: rows}
+	}
+	return stored
 }
 
-func fromStoredSettings(raw []byte) (model.AnalysisSettings, error) {
+func fromStoredSettings(raw []byte) (model.AnalysisSettings, *model.SubtitleProofread, error) {
 	var stored storedSettings
 	if err := json.Unmarshal(raw, &stored); err != nil {
-		return model.AnalysisSettings{}, err
+		return model.AnalysisSettings{}, nil, err
+	}
+	var subtitles *model.SubtitleProofread
+	if stored.Subtitles != nil {
+		rows := make([]model.SubtitleSuggestion, len(stored.Subtitles.Suggestions))
+		for i, item := range stored.Subtitles.Suggestions {
+			rows[i] = model.SubtitleSuggestion(item)
+		}
+		subtitles = &model.SubtitleProofread{Status: stored.Subtitles.Status, Suggestions: rows}
 	}
 	return model.AnalysisSettings{
 		AnalysisUnit:    stored.AnalysisUnit,
@@ -350,7 +381,7 @@ func fromStoredSettings(raw []byte) (model.AnalysisSettings, error) {
 		YAMNetAvailable: stored.YAMNetAvailable,
 		AudioUnit:       stored.AudioUnit,
 		AudioThreshold:  stored.AudioThreshold,
-	}, nil
+	}, subtitles, nil
 }
 
 func fromStoredShots(raw []byte) ([]model.AnalysisShot, error) {

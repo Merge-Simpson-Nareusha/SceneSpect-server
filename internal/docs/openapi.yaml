@@ -3062,19 +3062,33 @@ paths:
     post:
       tags: [Projects]
       summary: 영상 버전의 Fusion 분석 요청
-      description: 저장된 버전 영상을 Fusion에 전송합니다. 프로젝트 편집 권한이 필요하며 본문은 사용하지 않습니다.
+      description: 저장된 버전 영상을 Fusion에 전송합니다. 프로젝트 편집 권한이 필요합니다. 본문이나 옵션을 생략하면 자막 검수를 요청하지 않습니다.
       security: [{ BearerAuth: [] }]
+      requestBody:
+        required: false
+        description: 최대 1 KiB의 JSON 객체입니다. 동일한 필드를 두 번 보낼 수 없습니다.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                subtitleProofread:
+                  type: boolean
+                  default: false
+                  description: true일 때만 Fusion multipart에 subtitle_proofread=true를 포함합니다.
+            example: { subtitleProofread: true }
       responses:
         '202':
           description: 분석 작업 접수
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FusionJobResponse' }
-        '400': { description: 분석할 수 없는 영상 }
+        '400': { description: 잘못된 분석 옵션 또는 분석할 수 없는 영상 }
         '401': { description: SceneSpect 인증 필요 }
         '403': { description: 프로젝트 편집 권한 없음 }
         '404': { description: 프로젝트, 버전 또는 영상 파일을 찾을 수 없음 }
-        '413': { description: Fusion의 영상 크기 또는 길이 한도 초과 }
+        '413': { description: 요청 본문 1 KiB 초과 또는 Fusion 영상 크기·길이 한도 초과 }
         '415': { description: Fusion에서 지원하지 않는 영상 형식 }
         '429': { description: Fusion 분석 대기열 가득 참 }
         '502': { description: Fusion 서버 응답 오류 }
@@ -3109,7 +3123,7 @@ paths:
     get:
       tags: [Projects]
       summary: 완료된 Fusion 작업의 결과 조회
-      description: 분석 이력에 보관하려면 응답의 analysis 필드를 기존 PUT 분석 결과 저장 API에 전달합니다.
+      description: 분석 이력에 보관하려면 analysis 전체를 PUT 분석 결과 저장 API에 전달합니다. 자막을 검수한 경우 analysis.subtitle_proofread에 시간순 후보가 포함됩니다.
       security: [{ BearerAuth: [] }]
       responses:
         '200':
@@ -4586,8 +4600,33 @@ components:
           required: [analysisId, status]
           properties:
             analysisId: { type: string, pattern: '^[0-9a-f]{32}$' }
+            subtitleStatus:
+              type: string
+              enum: [not_requested, pending, succeeded, partial, failed]
+              description: 영상 분석과 별개인 자막 검수 상태입니다. Fusion이 제공하지 않으면 생략됩니다.
             status: { type: string, enum: [queued, running, succeeded, failed] }
             errorCode: { type: string, example: analysis_timeout }
+    SubtitleProofread:
+      type: object
+      additionalProperties: false
+      required: [status, suggestions]
+      description: 자막 검수 상태는 영상 분석 상태와 별개입니다. 후보가 없으면 빈 배열입니다.
+      properties:
+        status: { type: string, enum: [succeeded, partial, failed] }
+        suggestions:
+          type: array
+          maxItems: 5000
+          description: 시작 시간 순서로 반환합니다. 시작 시간이 같으면 입력 순서를 유지합니다.
+          items: { $ref: '#/components/schemas/SubtitleSuggestion' }
+    SubtitleSuggestion:
+      type: object
+      additionalProperties: false
+      required: [startMs, endMs, original, suggestion]
+      properties:
+        startMs: { type: integer, format: int64, minimum: 0, example: 1125, description: 영상 시작 기준 밀리초 }
+        endMs: { type: integer, format: int64, minimum: 1, example: 2750, description: 시작 시각보다 큰 종료 시각(밀리초) }
+        original: { type: string, minLength: 1, maxLength: 4000, example: "날씨가 조아요", description: OCR 원문. 줄바꿈을 보존합니다. }
+        suggestion: { type: string, minLength: 1, maxLength: 4000, example: "날씨가 좋아요", description: 앞뒤 공백을 제외하고 원문과 다른 수정안 }
     FusionPayload:
       type: object
       description: |
@@ -4608,6 +4647,7 @@ components:
           description: 검토할 탐지 후보. 분석 작업 결과 조회에서는 보류된 후보를 별도로 반환합니다.
           items: { $ref: '#/components/schemas/FusionEvent' }
         settings: { $ref: '#/components/schemas/FusionSettings' }
+        subtitle_proofread: { $ref: '#/components/schemas/SubtitleProofread' }
     FusionShot:
       type: object
       required: [shot_id, start_ms, end_ms, start_time, end_time]
@@ -4681,6 +4721,7 @@ components:
         schemaVersion: { type: string, example: '1.0' }
         isCurrent: { type: boolean, description: "그 버전의 현재 결과인지 여부. 재분석하면 이전 결과는 false가 됩니다." }
         settings: { $ref: '#/components/schemas/AnalysisSettings' }
+        subtitleProofread: { $ref: '#/components/schemas/SubtitleProofread' }
         shots:
           type: array
           items: { $ref: '#/components/schemas/AnalysisShot' }

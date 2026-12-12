@@ -36,6 +36,8 @@ type fusionPayload struct {
 	Shots         []fusionShot    `json:"shots"`
 	Events        []fusionEvent   `json:"events"`
 	Settings      *fusionSettings `json:"settings"`
+
+	SubtitleProofread *model.SubtitleProofread `json:"subtitle_proofread,omitempty"`
 }
 
 type fusionShot struct {
@@ -137,11 +139,15 @@ func validateFusionPayload(payload fusionPayload) (model.NewAnalysis, error) {
 		return model.NewAnalysis{}, invalidf("events는 %d개 이하여야 합니다", maxAnalysisEvents)
 	}
 
+	if err := validateSubtitles(payload.SubtitleProofread); err != nil {
+		return model.NewAnalysis{}, err
+	}
 	result := model.NewAnalysis{
-		SchemaVersion: *payload.SchemaVersion,
-		Settings:      settings,
-		Shots:         make([]model.AnalysisShot, 0, len(payload.Shots)),
-		Events:        make([]model.AnalysisEvent, 0, len(payload.Events)),
+		SubtitleProofread: payload.SubtitleProofread,
+		SchemaVersion:     *payload.SchemaVersion,
+		Settings:          settings,
+		Shots:             make([]model.AnalysisShot, 0, len(payload.Shots)),
+		Events:            make([]model.AnalysisEvent, 0, len(payload.Events)),
 	}
 	shotIDs := make(map[string]struct{}, len(payload.Shots))
 	for i, shot := range payload.Shots {
