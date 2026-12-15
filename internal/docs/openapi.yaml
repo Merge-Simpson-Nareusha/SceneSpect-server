@@ -2236,7 +2236,7 @@ paths:
       tags: [Projects]
       summary: 새 영상 버전 등록
       description: |
-        먼저 POST /api/v1/media/videos에 영상을 업로드한 뒤 반환된 url과 fileName을 전달합니다.
+        먼저 POST /api/v1/media/videos?projectId={projectId}에 영상을 업로드한 뒤 반환된 url과 fileName을 전달합니다.
         videoUrl에는 업로드 응답의 상대 경로와 서명 쿼리를 그대로 전달해야 합니다.
         팀장·부팀장 또는 프로젝트 EDITOR만 등록할 수 있습니다.
         새 버전은 증가한 versionNumber와 새 UUID를 가지며 프로젝트 대표 영상으로 선택됩니다.
@@ -4024,8 +4024,11 @@ paths:
   /api/v1/media/videos:
     post:
       tags: [Media]
-      summary: 프로젝트 초기 영상 업로드
-      description: MP4 파일을 로컬 저장소에 스트리밍 저장합니다. 응답 url은 업로드 사용자에 묶인 1시간짜리 서명 URL이며 팀 프로젝트 생성 요청의 videoUrl에 그대로 전달합니다. signature 예시는 형식 설명용이므로 실제 응답 URL을 사용하세요. 기본 업로드 제한은 2 GiB이며 MEDIA_MAX_VIDEO_BYTES 설정으로 2 GiB 이하로 낮출 수 있습니다.
+      summary: 프로젝트 영상 업로드
+      parameters:
+        - { in: query, name: teamId, schema: { type: string, format: uuid }, description: 새 프로젝트를 생성할 팀 ID. projectId와 둘 중 하나만 필수 }
+        - { in: query, name: projectId, schema: { type: string, format: uuid }, description: 수정 영상을 등록할 프로젝트 ID. teamId와 둘 중 하나만 필수 }
+      description: 팀 내 프로젝트 생성 권한 또는 프로젝트 편집 권한을 확인한 뒤 MP4 파일을 로컬 저장소에 스트리밍 저장합니다. 응답 url은 업로드 사용자에 묶인 1시간짜리 서명 URL이며 팀 프로젝트 생성 요청의 videoUrl에 그대로 전달합니다. signature 예시는 형식 설명용이므로 실제 응답 URL을 사용하세요. 기본 업로드 제한은 2 GiB이며 MEDIA_MAX_VIDEO_BYTES 설정으로 2 GiB 이하로 낮출 수 있습니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -4064,6 +4067,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { "error": "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 대상 팀에 프로젝트 생성 권한이 없거나 대상 프로젝트 편집 권한이 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '413':
           description: 영상 파일 또는 전체 요청이 크기 제한을 초과함
           content:
@@ -4085,14 +4093,14 @@ paths:
     post:
       tags: [Media]
       summary: 분할 영상 업로드 시작
-      description: 업로드 상태는 서버 메모리에 유지됩니다. 1시간 동안 조각이 오지 않거나 업로드 시작 후 2시간이 지나면 세션이 만료됩니다. 업로드한 조각은 순서와 관계없이 전송할 수 있지만, 여러 영상을 함께 올릴 때는 영상 하나당 조각을 1개씩 순서대로 보내는 것을 권장합니다(동시에 보내도 전체 처리량은 늘지 않고 조각 지연과 서버 메모리만 늘어남). 시작할 때 영상 크기만큼 디스크 자리를 미리 잡으며, 사용자별 누적 용량 한도를 넘거나 디스크 여유가 부족하면 507로 거절합니다.
+      description: 새 프로젝트는 teamId, 수정 영상은 projectId를 보냅니다. 권한을 확인한 뒤 디스크를 예약합니다. 업로드 상태는 서버 메모리에 유지됩니다. 1시간 동안 조각이 오지 않거나 업로드 시작 후 2시간이 지나면 세션이 만료됩니다. 업로드한 조각은 순서와 관계없이 전송할 수 있지만, 여러 영상을 함께 올릴 때는 영상 하나당 조각을 1개씩 순서대로 보내는 것을 권장합니다(동시에 보내도 전체 처리량은 늘지 않고 조각 지연과 서버 메모리만 늘어남). 시작할 때 영상 크기만큼 디스크 자리를 미리 잡으며, 사용자별 누적 용량 한도를 넘거나 디스크 여유가 부족하면 507로 거절합니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/VideoUploadStartInput' }
-            example: { fileName: "clip.mp4", sizeBytes: 31457280 }
+            example: { teamId: "550e8400-e29b-41d4-a716-446655440010", fileName: "clip.mp4", sizeBytes: 31457280 }
       responses:
         '201':
           description: 분할 업로드 세션 생성
@@ -4108,7 +4116,7 @@ paths:
                 missingChunks: [0, 1]
                 expiresAt: "2026-11-10T12:00:00Z"
         '400':
-          description: 파일명 또는 파일 크기가 올바르지 않음
+          description: 업로드 대상 ID가 없거나 둘 다 지정됨 또는 파일명이나 크기가 올바르지 않음
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -4119,6 +4127,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
               example: { error: "인증 정보가 올바르지 않거나 만료되었습니다" }
+        '403':
+          description: 대상 팀에 프로젝트 생성 권한이 없거나 대상 프로젝트 편집 권한이 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '413':
           description: 영상이 서버 업로드 크기 제한을 초과함
           content:
@@ -4488,7 +4501,12 @@ components:
     VideoUploadStartInput:
       type: object
       required: [fileName, sizeBytes]
+      oneOf:
+        - required: [teamId]
+        - required: [projectId]
       properties:
+        teamId: { type: string, format: uuid, description: 새 프로젝트를 생성할 팀 ID }
+        projectId: { type: string, format: uuid, description: 수정 영상을 등록할 프로젝트 ID }
         fileName: { type: string, minLength: 1, maxLength: 255, example: "clip.mp4" }
         sizeBytes: { type: integer, format: int64, minimum: 12, maximum: 2147483648, example: 31457280, description: 업로드할 전체 영상 크기(byte). 기본 최대 2 GiB }
     VideoUploadStatus:
@@ -4569,7 +4587,7 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 8000 }
         thumbnailUrl: { type: string, format: uri, nullable: true }
-        videoUrl: { type: string, nullable: true, description: POST /api/v1/media/videos 응답의 서명 url을 그대로 전달합니다. 업로드 사용자 소유 확인을 위해 subject가 포함되며 1시간 안에 등록해야 합니다. }
+        videoUrl: { type: string, nullable: true, description: POST /api/v1/media/videos 쿼리에 teamId를 포함해 업로드한 응답의 서명 url을 그대로 전달합니다. 업로드 사용자 소유 확인을 위해 subject가 포함되며 1시간 안에 등록해야 합니다. }
         videoFileName: { type: string, maxLength: 255, description: 초기 영상 업로드 응답의 fileName 값입니다. 생략하면 저장 URL의 파일명을 사용합니다. }
         visibility: { type: string, enum: [TEAM, SELECTED], default: TEAM, description: TEAM은 팀원 전체에게 공개하고 SELECTED는 권한을 받은 멤버에게 공개합니다. }
     ProjectVersion:

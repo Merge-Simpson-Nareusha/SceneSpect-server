@@ -3,6 +3,7 @@ package handler
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/media"
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/middleware"
@@ -21,9 +23,12 @@ import (
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/global/tcpconn"
 )
 
+type VideoUploadCheck func(ctx context.Context, userID, teamID, projectID string) (bool, error)
+
 type Handler struct {
-	store   *media.Store
-	uploads *media.VideoUploads
+	store          *media.Store
+	uploads        *media.VideoUploads
+	canUploadVideo VideoUploadCheck
 }
 
 const (
@@ -31,12 +36,15 @@ const (
 	videoTransferTimeout   = 10 * time.Minute
 )
 
-func NewHandler(store *media.Store) *Handler {
+func NewHandler(store *media.Store, check VideoUploadCheck) *Handler {
+	if check == nil {
+		panic("영상 업로드 권한 검사기가 필요합니다")
+	}
 	uploads, err := media.NewVideoUploads(store, media.DefaultVideoChunkBytes)
 	if err != nil {
 		panic(err) // 조각 크기 상수가 4KB 배수가 아닐 때만 실패합니다.
 	}
-	return &Handler{store: store, uploads: uploads}
+	return &Handler{store: store, uploads: uploads, canUploadVideo: check}
 }
 
 func (h *Handler) Register(router *gin.Engine, api *gin.RouterGroup, auth gin.HandlerFunc) {
@@ -122,10 +130,37 @@ func (h *Handler) releaseUploadBuffer(buffer *bytes.Buffer) {
 	uploadBuffers.Put(buffer)
 }
 
+func (h *Handler) allowVideoUpload(c *gin.Context, owner, teamID, projectID string) bool {
+	if owner == "" {
+		response.Unauthorized(c)
+		return false
+	}
+	target := teamID
+	if target == "" {
+		target = projectID
+	}
+	if (teamID != "" && projectID != "") || len(target) != 36 || uuid.Validate(target) != nil {
+		response.RespondError(c, http.StatusBadRequest, response.ErrInvalid)
+		return false
+	}
+	allowed, err := h.canUploadVideo(c.Request.Context(), owner, teamID, projectID)
+	if err != nil {
+		response.RespondError(c, http.StatusInternalServerError, err)
+		return false
+	}
+	if !allowed {
+		response.Forbidden(c)
+	}
+	return allowed
+}
+
 func (h *Handler) UploadVideo(c *gin.Context) {
 	user, ok := middleware.CurrentUser(c)
 	if !ok {
 		response.Unauthorized(c)
+		return
+	}
+	if !h.allowVideoUpload(c, user.ID, c.Query("teamId"), c.Query("projectId")) {
 		return
 	}
 	if !setVideoTransferDeadlines(c, true) {

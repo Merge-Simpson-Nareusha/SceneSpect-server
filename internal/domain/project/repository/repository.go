@@ -29,6 +29,27 @@ func normalizeError(err error) error {
 	return err
 }
 
+// CanUploadVideo는 디스크 예약 전에 대상의 생성 또는 편집 권한을 확인합니다.
+// 업로드 도중 권한이 바뀔 수 있으므로 Create와 CreateVersion의 검사도 유지합니다.
+func (r *PostgresRepository) CanUploadVideo(ctx context.Context, userID, teamID, projectID string) (bool, error) {
+	var allowed bool
+	var err error
+	switch {
+	case teamID != "" && projectID == "":
+		err = r.Pool.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM team_members
+			WHERE user_id=$1 AND team_id=$2 AND (role IN ('LEADER','DEPUTY') OR project_creation_granted)
+		)`, userID, teamID).Scan(&allowed)
+	case projectID != "" && teamID == "":
+		err = r.Pool.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM projects p JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=$1
+			LEFT JOIN project_permissions pp ON pp.project_id=p.id AND pp.user_id=tm.user_id
+			WHERE p.id=$2 AND (tm.role IN ('LEADER','DEPUTY') OR pp.access_level='EDITOR')
+		)`, userID, projectID).Scan(&allowed)
+	}
+	return allowed, err
+}
+
 func (r *PostgresRepository) Create(ctx context.Context, userID, teamID string, input model.CreateProject) (model.Project, error) {
 	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
