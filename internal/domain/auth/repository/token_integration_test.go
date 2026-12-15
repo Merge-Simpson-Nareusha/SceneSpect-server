@@ -16,6 +16,35 @@ import (
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/migrations"
 )
 
+func TestOAuthConflictsDoNotLinkAnAccount(t *testing.T) {
+	ctx, repo, id := sessionRepositoryFixture(t)
+	terms, err := repo.Terms(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var consents []model.Consent
+	for _, term := range terms {
+		consents = append(consents, model.Consent{TermID: term.ID, Accepted: term.Required})
+	}
+	subject := uuid.NewString()
+	signup := func() error {
+		_, err := repo.CreateOAuthUserWithTerms(ctx, "GOOGLE", subject, id+"@example.test", "another-name", "", consents)
+		return err
+	}
+	if err := signup(); !errors.Is(err, model.ErrOAuthEmailInUse) || !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("email conflict: %v", err)
+	}
+	if _, err := repo.UserByOAuth(ctx, "GOOGLE", subject); !errors.Is(err, model.ErrUnauthorized) {
+		t.Fatal("이메일 중복만으로 소셜 계정이 연결됨")
+	}
+	if _, err := repo.Pool.Exec(ctx, "INSERT INTO oauth_accounts(provider,provider_user_id,user_id) VALUES('GOOGLE',$1,$2)", subject, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := signup(); !errors.Is(err, model.ErrOAuthAlreadyLinked) {
+		t.Fatalf("linked: %v", err)
+	}
+}
+
 func sessionRepositoryFixture(t *testing.T) (context.Context, *PostgresAuthRepository, string) {
 	t.Helper()
 	databaseURL := os.Getenv("SCENESPECT_TEST_DATABASE_URL")
