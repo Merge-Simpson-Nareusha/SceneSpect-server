@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,37 @@ type browserOAuthStub struct {
 	startHost       string
 	callbackBinding string
 	callbackCalls   int
+	completeError   error
+}
+
+func (s *browserOAuthStub) CompleteSignup(context.Context, string, string, []model.Consent, model.OAuthBrowserBindings) (model.Tokens, error) {
+	return model.Tokens{}, s.completeError
+}
+
+func TestOAuthSignupConflictResponses(t *testing.T) {
+	for _, tt := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{model.ErrOAuthEmailInUse, 409, "OAUTH_EMAIL_IN_USE"},
+		{model.ErrOAuthAlreadyLinked, 409, "OAUTH_ALREADY_LINKED"},
+		{model.ErrConflict, 409, ""},
+		{model.ErrUnauthorized, 401, ""},
+	} {
+		h := NewHandlerWithOAuth(nil, &browserOAuthStub{completeError: tt.err}, config.Config{})
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest("POST", "/complete", strings.NewReader(`{"oauthSessionId":"sample","nickname":"tester","consents":[]}`))
+		h.OAuthComplete(c)
+		var result map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != tt.status || result["code"] != tt.code || result["error"] == "" || len(rec.Result().Cookies()) > 0 {
+			t.Fatalf("status=%d code=%q", rec.Code, result["code"])
+		}
+	}
 }
 
 func (s *browserOAuthStub) Begin(_ context.Context, _ string, _ model.OAuthLinkAuthorization, binding, _, host string) (string, error) {

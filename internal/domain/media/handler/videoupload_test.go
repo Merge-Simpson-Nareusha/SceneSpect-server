@@ -2,7 +2,9 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -20,6 +22,61 @@ import (
 )
 
 const testVideoChunkSize = 64 << 10
+const testUploadTeam = "7ba75c59-27cc-4c16-ae21-48103dcbc394"
+
+func allowTestVideo(_ context.Context, user, team, project string) (bool, error) {
+	return user == "test-user" && team == testUploadTeam && project == "", nil
+}
+
+func TestRejectVideoBeforeStorage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		name, team, project string
+		want                int
+	}{
+		{"missing", "", "", 400},
+		{"invalid", "bad", "", 400},
+		{"ambiguous", testUploadTeam, testUploadTeam, 400},
+		{"team", testUploadTeam, "", 403},
+		{"project", "", testUploadTeam, 403},
+		{"lookup-error", "", testUploadTeam, 500},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, chunked := range []bool{false, true} {
+				called := false
+				// 저장소가 없는 상태에서도 거절 경로는 파일이나 세션을 만들지 않아야 합니다.
+				h := Handler{canUploadVideo: func(_ context.Context, owner, team, project string) (bool, error) {
+					called = true
+					if owner != "test-user" || team != tt.team || project != tt.project {
+						t.Fatal("권한 검사 대상 불일치")
+					}
+					if tt.want == 500 {
+						return false, errors.New("database error")
+					}
+					return false, nil
+				}}
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Set(middleware.UserKey, security.Principal{ID: "test-user"})
+				if chunked {
+					body := fmt.Sprintf(`{"fileName":"clip.mp4","sizeBytes":1024,"teamId":"%s","projectId":"%s"}`, tt.team, tt.project)
+					c.Request = httptest.NewRequest("POST", "/uploads", strings.NewReader(body))
+					h.StartVideoUpload(c)
+				} else {
+					buf := bytes.NewBufferString("video")
+					c.Request = httptest.NewRequest("POST", "/videos?teamId="+tt.team+"&projectId="+tt.project, buf)
+					h.UploadVideo(c)
+					if buf.Len() != 5 {
+						t.Fatal("권한 확인 전에 영상 본문을 읽었습니다")
+					}
+				}
+				if rec.Code != tt.want || called != (tt.want != 400) {
+					t.Fatalf("chunked=%v status=%d checked=%v", chunked, rec.Code, called)
+				}
+			}
+		})
+	}
+}
 
 func newChunkedUploadServer(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -28,7 +85,7 @@ func newChunkedUploadServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(store)
+	handler := NewHandler(store, allowTestVideo)
 	if handler.uploads, err = media.NewVideoUploads(store, testVideoChunkSize); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +120,7 @@ func doRequest(t *testing.T, method, url string, body io.Reader) (*http.Response
 
 func startChunkedUpload(t *testing.T, server *httptest.Server, size int) videoUploadStatusResponse {
 	t.Helper()
-	body := fmt.Sprintf(`{"fileName":"clip.mp4","sizeBytes":%d}`, size)
+	body := fmt.Sprintf(`{"teamId":"%s","fileName":"clip.mp4","sizeBytes":%d}`, testUploadTeam, size)
 	response, err := http.Post(server.URL+"/api/v1/media/videos/uploads", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +201,7 @@ func TestChunkedVideoUploadErrors(t *testing.T) {
 	if response, _ := doRequest(t, http.MethodPut, server.URL+"/api/v1/media/videos/uploads/missing/chunks/0", bytes.NewReader(make([]byte, 10))); response.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown upload status = %d", response.StatusCode)
 	}
-	tooLarge := `{"fileName":"a.mp4","sizeBytes":4194305}`
+	tooLarge := `{"teamId":"` + testUploadTeam + `","fileName":"a.mp4","sizeBytes":4194305}`
 	response, err := http.Post(server.URL+"/api/v1/media/videos/uploads", "application/json", strings.NewReader(tooLarge))
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +230,7 @@ func newVideoTestServer(t *testing.T) *httptest.Server {
 		c.Set(middleware.UserKey, security.Principal{ID: "test-user"})
 		c.Next()
 	}
-	NewHandler(store).Register(router, router.Group("/api/v1"), testUser)
+	NewHandler(store, allowTestVideo).Register(router, router.Group("/api/v1"), testUser)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	return server
@@ -200,7 +257,7 @@ func TestUploadVideoReturnsPlayableRangeURL(t *testing.T) {
 	server := newVideoTestServer(t)
 	video := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, bytes.Repeat([]byte{7}, 100)...)
 	body, contentType := makeVideoMultipart(t, video)
-	request, err := http.NewRequest(http.MethodPost, server.URL+"/api/v1/media/videos", body)
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/api/v1/media/videos?teamId="+testUploadTeam, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +310,7 @@ func TestUploadVideoRejectsInvalidAndOversizedFiles(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			body, contentType := makeVideoMultipart(t, test.data)
-			request, err := http.NewRequest(http.MethodPost, server.URL+"/api/v1/media/videos", body)
+			request, err := http.NewRequest(http.MethodPost, server.URL+"/api/v1/media/videos?teamId="+testUploadTeam, body)
 			if err != nil {
 				t.Fatal(err)
 			}

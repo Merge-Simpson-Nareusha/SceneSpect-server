@@ -107,7 +107,7 @@ func main() {
 	}
 	mediaStore.SetVideoUploadRate(videoUploadMiB << 20)
 	log.Printf("media: video upload limit %d MiB/s (0 = unlimited, GOMAXPROCS %d)", videoUploadMiB, runtime.GOMAXPROCS(0))
-	mediaHandler := mediahandler.NewHandler(mediaStore)
+	mediaHandler := mediahandler.NewHandler(mediaStore, projectRepository.CanUploadVideo)
 	router := newRouter(authHandler, teamHandler, projectHandler, mediaHandler, fusionAnalysis)
 	if err = router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		log.Fatal(err)

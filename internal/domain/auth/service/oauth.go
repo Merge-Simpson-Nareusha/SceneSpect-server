@@ -149,6 +149,9 @@ func (s *OAuthService) Begin(ctx context.Context, provider string, link model.OA
 	query.Set("redirect_uri", value.CallbackURL)
 	query.Set("scope", strings.Join(config.scopes, " "))
 	query.Set("state", state)
+	if provider == "google" && link.UserID != "" {
+		query.Set("prompt", "select_account")
+	}
 	if config.name == "APPLE" {
 		query.Set("response_mode", "form_post")
 		query.Set("nonce", value.Nonce)

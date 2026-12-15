@@ -26,6 +26,8 @@ var (
 )
 
 type startVideoUploadRequest struct {
+	TeamID    string `json:"teamId"`
+	ProjectID string `json:"projectId"`
 	FileName  string `json:"fileName" binding:"required"`
 	SizeBytes int64  `json:"sizeBytes" binding:"required,gt=0"`
 }
@@ -47,7 +49,11 @@ func (h *Handler) StartVideoUpload(c *gin.Context) {
 	if !response.BindJSON(c, &request) {
 		return
 	}
-	status, err := h.uploads.Start(c.Request.Context(), uploadOwner(c), request.FileName, request.SizeBytes)
+	owner := uploadOwner(c)
+	if !h.allowVideoUpload(c, owner, request.TeamID, request.ProjectID) {
+		return
+	}
+	status, err := h.uploads.Start(c.Request.Context(), owner, request.FileName, request.SizeBytes)
 	if err != nil {
 		respondChunkedUploadError(c, err)
 		return

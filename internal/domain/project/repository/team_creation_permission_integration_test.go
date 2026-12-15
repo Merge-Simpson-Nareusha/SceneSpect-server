@@ -26,6 +26,9 @@ func TestProjectCreationSeparatesRoleAndExplicitGrant(t *testing.T) {
 	projects := NewPostgresRepository(pool)
 	check := func(name string, allowed bool) {
 		t.Helper()
+		if ok, err := projects.CanUploadVideo(ctx, fixture.member, team, ""); err != nil || ok != allowed {
+			t.Fatalf("%s upload permission: %t %v", name, ok, err)
+		}
 		_, err := projects.Create(ctx, fixture.member, team, model.CreateProject{Name: name, Visibility: model.TeamVisibility})
 		if allowed && err != nil || !allowed && !errors.Is(err, model.ErrForbidden) {
 			t.Fatalf("%s project creation: %v", name, err)
@@ -52,4 +55,31 @@ func TestProjectCreationSeparatesRoleAndExplicitGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("After explicit permission revoked", false)
+}
+
+func TestProjectUploadRequiresEditorOrManager(t *testing.T) {
+	pool := analysisTestPool(t)
+	f := newAnalysisFixture(t, pool)
+	other := newAnalysisFixture(t, pool)
+	repo := NewPostgresRepository(pool)
+	ctx := context.Background()
+	check := func(user string, expected bool) {
+		t.Helper()
+		ok, err := repo.CanUploadVideo(ctx, user, "", f.project)
+		if err != nil || ok != expected {
+			t.Fatalf("upload permission: %t %v", ok, err)
+		}
+	}
+	check(f.leader, true)
+	check(other.leader, false)
+	check(f.member, false)
+	for _, level := range []string{"EDITOR", "VIEWER"} {
+		_, err := pool.Exec(ctx, `INSERT INTO project_permissions(project_id,user_id,access_level,granted_by)
+			VALUES($1,$2,$3,$4) ON CONFLICT(project_id,user_id) DO UPDATE SET access_level=EXCLUDED.access_level`,
+			f.project, f.member, level, f.leader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(f.member, level == "EDITOR")
+	}
 }

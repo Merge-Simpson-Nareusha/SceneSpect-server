@@ -47,6 +47,27 @@ func (r *callbackOriginRepository) UserByOAuth(context.Context, string, string) 
 	return model.User{ID: uuid.NewString(), Role: "USER", Status: "ACTIVE", PasswordVersion: 1}, nil
 }
 
+func TestGoogleAccountChoiceOnlyOnExplicitLink(t *testing.T) {
+	cache := &callbackOriginCache{}
+	svc := NewOAuthService(nil, cache, nil, security.TokenManager{}, time.Hour, config.Config{
+		WebOrigin: "https://web.example.test",
+		OAuth:     config.OAuthConfig{Google: config.OAuthProviderConfig{ClientID: "test-client"}},
+	})
+	for _, user := range []string{"", "current-user"} {
+		location, err := svc.Begin(t.Context(), "google", model.OAuthLinkAuthorization{UserID: user}, "browser", "test-ip", "web.example.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := url.Parse(location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (target.Query().Get("prompt") == "select_account") != (user != "") || cache.state.UserID != user {
+			t.Fatal("소셜 계정 선택 또는 로그인 세션 설정 오류")
+		}
+	}
+}
+
 func TestGoogleOAuthUsesStartingOriginForTokenExchange(t *testing.T) {
 	const api = "https://api.example.test"
 	const web = "https://web.example.test"

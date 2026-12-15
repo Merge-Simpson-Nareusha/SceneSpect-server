@@ -41,7 +41,7 @@ func TestVideoUploadWithLowWaterCompletesAndConnectionStaysUsable(t *testing.T) 
 		}
 		_ = writer.Close()
 	}()
-	request, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/media/videos", reader)
+	request, _ := http.NewRequest(http.MethodPost, server.URL+"/api/v1/media/videos?teamId="+testUploadTeam, reader)
 	request.ContentLength = int64(len(payload))
 	request.Header.Set("Content-Type", contentType)
 	response, err := client.Do(request)

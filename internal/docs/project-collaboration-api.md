@@ -45,7 +45,7 @@
 
 ### 새 버전 추가
 
-먼저 POST /api/v1/media/videos에 multipart/form-data의 file로 MP4를 업로드합니다. 응답의 url과 fileName을 아래 요청에 전달합니다.
+먼저 `POST /api/v1/media/videos?projectId={projectId}`에 multipart/form-data의 file로 MP4를 업로드합니다. 분할 업로드는 시작 요청의 JSON 본문에 `projectId`를 보냅니다. 응답의 url과 fileName을 아래 요청에 전달합니다.
 
 ```json
 {

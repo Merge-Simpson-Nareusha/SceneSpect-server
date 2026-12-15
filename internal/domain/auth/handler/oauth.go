@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -191,7 +192,15 @@ func (h *AuthHandler) OAuthComplete(c *gin.Context) {
 	}
 	tokens, err := h.oauth.CompleteSignup(c.Request.Context(), request.OAuthSessionID, request.Nickname, request.Consents, h.oauthSignupCookies(c))
 	if err != nil {
-		respondError(c, statusFor(err), err)
+		// 가입 세션에서 소유 확인을 마친 후에만 충돌 종류를 알려 줍니다.
+		switch {
+		case errors.Is(err, model.ErrOAuthEmailInUse):
+			c.JSON(http.StatusConflict, gin.H{"code": "OAUTH_EMAIL_IN_USE", "error": "기존 계정으로 로그인한 뒤 소셜 계정을 연결해 주세요."})
+		case errors.Is(err, model.ErrOAuthAlreadyLinked):
+			c.JSON(http.StatusConflict, gin.H{"code": "OAUTH_ALREADY_LINKED", "error": "이미 연결된 소셜 계정입니다. 소셜 로그인을 다시 시작해 주세요."})
+		default:
+			respondError(c, statusFor(err), err)
+		}
 		return
 	}
 	h.setRefreshCookie(c, tokens.RefreshToken, tokens.RefreshExpiresAt)
