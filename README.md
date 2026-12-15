@@ -87,13 +87,15 @@ OAuth 계정 연결은 연결을 시작한 로그인 세션이 활성 상태일 
 
 ## 이미지·영상 저장
 
-프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 프로젝트 영상은 `POST /api/v1/media/videos`에 MP4 파일을 업로드하고, 응답의 `url`을 팀 프로젝트 생성 요청의 `videoUrl`에 전달합니다. 영상은 메모리에 올리지 않고 파일로 스트리밍 저장하며 재생 시 브라우저 Range 요청을 지원합니다.
+프로필·팀·프로젝트 이미지 업로드는 인증된 사용자가 `multipart/form-data`의 `file` 필드로 요청합니다. JPEG와 PNG 파일을 검증하고 메타데이터를 제거해 저장합니다. 프로젝트 초기 영상은 `POST /api/v1/media/videos?teamId={teamId}`에 MP4 파일을 업로드하고, 응답의 `url`을 팀 프로젝트 생성 요청의 `videoUrl`에 전달합니다. 영상은 메모리에 올리지 않고 파일로 스트리밍 저장하며 재생 시 브라우저 Range 요청을 지원합니다.
 
 마이그레이션 15 이후 신규 이미지의 사용자별 누적 한도는 512 MiB와 1,024개입니다. 진행 중인 예약과 완료된 파일이 모두 한도에 포함됩니다. 이미지와 영상은 같은 볼륨의 여유 바이트와 파일 슬롯을 확인하며, 한도에 도달하면 `507`로 응답합니다. 완료 이미지의 공개 URL은 유지하고, 만료된 미완료 예약과 임시 파일은 정리합니다.
 
+단일 업로드는 쿼리에, 분할 업로드 시작은 JSON 본문에 새 프로젝트의 `teamId` 또는 수정 영상의 `projectId` 중 하나를 지정합니다. 대상이 없거나 두 대상을 함께 보내면 `400`, 생성·편집 권한이 없으면 저장 공간을 예약하기 전에 `403`을 반환합니다. 클라이언트를 먼저 배포한 뒤 업로드 중인 세션이 없을 때 서버를 교체합니다.
+
 ### 분할 업로드
 
-1. `POST /api/v1/media/videos/uploads`에 파일 이름과 전체 바이트 수를 보냅니다. 예를 들어 `{"fileName":"clip.mp4","sizeBytes":16777216}`을 보내면 `201`과 `uploadId`, `chunkSizeBytes`(16 MiB), `chunkCount`를 받습니다.
+1. `POST /api/v1/media/videos/uploads`에 파일 이름과 전체 바이트 수를 보냅니다. 예를 들어 `{"teamId":"550e8400-e29b-41d4-a716-446655440010","fileName":"clip.mp4","sizeBytes":16777216}`을 보내면 `201`과 `uploadId`, `chunkSizeBytes`(16 MiB), `chunkCount`를 받습니다.
 2. 파일을 `chunkSizeBytes` 단위로 잘라 `PUT /api/v1/media/videos/uploads/{uploadId}/chunks/{index}`로 보냅니다. 번호는 0부터 시작합니다. 요청 본문에 조각 바이트를 담고 `Content-Type: application/octet-stream`과 실제 조각 길이인 `Content-Length`를 보냅니다. 성공 응답은 `204`입니다.
 3. 요청이 끊기면 `GET /api/v1/media/videos/uploads/{uploadId}`의 `missingChunks`에 있는 조각을 다시 보냅니다. 같은 번호로 보낸 조각은 이전 내용을 덮어씁니다. 업로드를 중단하려면 같은 경로에 `DELETE`를 보냅니다.
 4. 모든 조각을 보낸 뒤 `POST /api/v1/media/videos/uploads/{uploadId}/complete`를 호출합니다. 단일 업로드와 동일하게 `201`과 `url`, `fileName`, `sizeBytes`, `contentType`을 받습니다.
