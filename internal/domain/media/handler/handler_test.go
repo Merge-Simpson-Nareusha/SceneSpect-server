@@ -32,7 +32,7 @@ func newMediaTestRouter(t *testing.T, maxImageBytes int64) *gin.Engine {
 		c.Set(middleware.UserKey, security.Principal{ID: "test-user"})
 		c.Next()
 	}
-	NewHandler(store).Register(router, router.Group("/api/v1"), testUser)
+	NewHandler(store, allowTestVideo).Register(router, router.Group("/api/v1"), testUser)
 	return router
 }
 
@@ -133,7 +133,7 @@ func TestVideoServeSupportsRangeRequests(t *testing.T) {
 	defer server.Close()
 	video := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, bytes.Repeat([]byte{7}, 100)...)
 	body, contentType := multipartBody(t, false, "a.mp4", video)
-	response, err := http.Post(server.URL+"/api/v1/media/videos", contentType, body)
+	response, err := http.Post(server.URL+"/api/v1/media/videos?teamId="+testUploadTeam, contentType, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestVideoServeRejectsUnsignedAndTamperedURLs(t *testing.T) {
 	defer server.Close()
 	video := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}, bytes.Repeat([]byte{7}, 100)...)
 	body, contentType := multipartBody(t, false, "a.mp4", video)
-	response, err := http.Post(server.URL+"/api/v1/media/videos", contentType, body)
+	response, err := http.Post(server.URL+"/api/v1/media/videos?teamId="+testUploadTeam, contentType, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestVideoUploadRejectsNonMultipartBody(t *testing.T) {
 	server := httptest.NewServer(newMediaTestRouter(t, 1<<20))
 	defer server.Close()
 	for _, contentType := range []string{"application/octet-stream", "multipart/form-data", "multipart/mixed; boundary=x"} {
-		response, err := http.Post(server.URL+"/api/v1/media/videos", contentType, bytes.NewReader([]byte("ftyp")))
+		response, err := http.Post(server.URL+"/api/v1/media/videos?teamId="+testUploadTeam, contentType, bytes.NewReader([]byte("ftyp")))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +224,7 @@ func TestVideoUploadStoresLargeBodyExactly(t *testing.T) {
 		video[i] = byte(i * 13)
 	}
 	body, contentType := multipartBody(t, false, "a.mp4", video)
-	response, err := http.Post(server.URL+"/api/v1/media/videos", contentType, body)
+	response, err := http.Post(server.URL+"/api/v1/media/videos?teamId="+testUploadTeam, contentType, body)
 	if err != nil {
 		t.Fatal(err)
 	}
