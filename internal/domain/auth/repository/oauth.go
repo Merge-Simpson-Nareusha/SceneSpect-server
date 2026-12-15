@@ -84,7 +84,7 @@ func (r *PostgresAuthRepository) CreateOAuthUserWithTerms(ctx context.Context, p
 		}
 		if exists {
 			_ = tx.Rollback(ctx)
-			return model.User{}, model.ErrConflict
+			return model.User{}, model.ErrOAuthAlreadyLinked
 		}
 		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, email).Scan(&exists); err != nil {
 			_ = tx.Rollback(ctx)
@@ -92,7 +92,7 @@ func (r *PostgresAuthRepository) CreateOAuthUserWithTerms(ctx context.Context, p
 		}
 		if exists {
 			_ = tx.Rollback(ctx)
-			return model.User{}, model.ErrConflict
+			return model.User{}, model.ErrOAuthEmailInUse
 		}
 
 		id := uuid.NewString()

@@ -715,7 +715,15 @@ paths:
         '401':
           description: 가입 세션이나 브라우저 쿠키가 유효하지 않음
         '409':
-          description: 이메일 또는 닉네임 등 가입 정보가 이미 사용 중임
+          description: 확인한 이메일이 기존 계정에서 사용 중이거나 이미 연결된 소셜 계정임. 그 밖의 충돌은 code 생략
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string }
+                  code: { type: string, enum: [OAUTH_EMAIL_IN_USE, OAUTH_ALREADY_LINKED] }
         '410':
           description: 필요한 이메일 인증을 아직 시작하지 않음
         '422':
