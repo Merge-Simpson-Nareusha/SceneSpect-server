@@ -7,8 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/project/model"
 )
 
@@ -23,9 +21,9 @@ type fusionUploadLog struct {
 	finished bool
 }
 
-func newFusionUploadLog(total int64) *fusionUploadLog {
+func newFusionUploadLog(id string, total int64) *fusionUploadLog {
 	now := time.Now()
-	l := &fusionUploadLog{id: uuid.NewString(), total: total, start: now, last: now}
+	l := &fusionUploadLog{id: id, total: total, start: now, last: now}
 	l.record("start", now)
 	return l
 }
@@ -57,6 +55,8 @@ func (l *fusionUploadLog) finish(ctx context.Context, err error) {
 		stage = "timeout"
 	case errors.Is(ctx.Err(), context.Canceled):
 		stage = "canceled"
+	case errors.Is(err, model.ErrFusionAuth):
+		stage = "auth_failed"
 	default:
 		stage = "failed"
 	}

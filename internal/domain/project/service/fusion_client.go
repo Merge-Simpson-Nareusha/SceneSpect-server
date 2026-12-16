@@ -33,6 +33,7 @@ type fusionClient struct {
 	apiKey        string
 	http          *http.Client
 	uploadTimeout time.Duration
+	preflight     FusionPreflight
 }
 
 type fusionJobResponse struct {
@@ -61,25 +62,7 @@ func (j fusionJobResponse) publicJob() model.FusionJob {
 	return model.FusionJob{ID: j.ID, Status: j.Status, ErrorCode: j.ErrorCode, SubtitleStatus: j.SubtitleStatus}
 }
 
-func (c *fusionClient) ready(ctx context.Context) error {
-	return c.get(ctx, "/ready", fusionSmallResponse, nil)
-}
-
-func (c *fusionClient) maxUploadBytes(ctx context.Context) (int64, error) {
-	var capabilities struct {
-		MaxUploadBytes int64 `json:"max_upload_bytes"`
-	}
-	err := c.get(ctx, "/v1/capabilities", fusionSmallResponse, &capabilities)
-	if err != nil {
-		return 0, err
-	}
-	if capabilities.MaxUploadBytes <= 0 {
-		return 0, model.ErrFusionResponse
-	}
-	return capabilities.MaxUploadBytes, nil
-}
-
-func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, externalID string, options model.FusionOptions) (fusionJobResponse, error) {
+func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, externalID string, options model.FusionOptions, transferID string) (fusionJobResponse, error) {
 	var job fusionJobResponse
 	var framing bytes.Buffer
 	form := multipart.NewWriter(&framing)
@@ -100,7 +83,7 @@ func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, e
 		return job, err
 	}
 	data := framing.Bytes()
-	transfer := newFusionUploadLog(size)
+	transfer := newFusionUploadLog(transferID, size)
 	payload := io.TeeReader(io.NewSectionReader(video, 0, size), transfer)
 	body := io.MultiReader(bytes.NewReader(data[:prefixLength]), payload, bytes.NewReader(data[prefixLength:]))
 	ctx, cancel := context.WithTimeout(ctx, c.uploadTimeout)
@@ -145,13 +128,21 @@ func (c *fusionClient) get(ctx context.Context, path string, limit int64, dest a
 }
 
 func (c *fusionClient) send(req *http.Request, expected int, limit int64, dest any) error {
-	if req.URL.Path != "/ready" {
-		req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	}
-	res, err := c.http.Do(req)
+	res, err := c.request(req)
 	if err != nil {
 		return fusionRequestError(err)
 	}
+	return readFusionResponse(req, res, expected, limit, dest)
+}
+
+func (c *fusionClient) request(req *http.Request) (*http.Response, error) {
+	if req.URL.Path != "/ready" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+	return c.http.Do(req)
+}
+
+func readFusionResponse(req *http.Request, res *http.Response, expected int, limit int64, dest any) error {
 	defer res.Body.Close()
 	if res.StatusCode != expected {
 		return fusionStatusError(req.Method, req.URL.Path, res.StatusCode)
@@ -161,6 +152,7 @@ func (c *fusionClient) send(req *http.Request, expected int, limit int64, dest a
 	}
 	// 압축 해제된 본문과 길이를 알 수 없는 응답까지 동일한 크기 상한을 적용합니다.
 	body := &io.LimitedReader{R: res.Body, N: limit + 1}
+	var err error
 	if dest == nil {
 		// /ready의 본문은 쓰지 않지만, EOF까지 읽어 영상 전송에 연결을 재사용합니다.
 		_, err = io.Copy(io.Discard, body)
@@ -194,6 +186,8 @@ func fusionRequestError(err error) error {
 func fusionStatusError(method, path string, status int) error {
 	isAnalysis := method == http.MethodGet && strings.HasPrefix(path, fusionAnalysesPath+"/")
 	switch {
+	case !isAnalysis && (status == http.StatusUnauthorized || status == http.StatusForbidden):
+		return model.ErrFusionAuth
 	case status == http.StatusServiceUnavailable:
 		return model.ErrFusionUnavailable
 	case method == http.MethodPost && status == http.StatusBadRequest:

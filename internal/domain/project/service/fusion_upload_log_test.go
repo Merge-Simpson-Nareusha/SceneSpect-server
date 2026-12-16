@@ -29,7 +29,7 @@ func TestFusionUploadProgress(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		out := captureUploadLog(t)
 		chunk := make([]byte, 1<<20)
-		counter := newFusionUploadLog(3 << 20)
+		counter := newFusionUploadLog("test-transfer", 3<<20)
 		counter.Write(chunk)
 		time.Sleep(16 * time.Second)
 		counter.Write(chunk)
@@ -58,7 +58,9 @@ func TestFusionUploadProgress(t *testing.T) {
 type fusionTransport func(*http.Request) (*http.Response, error)
 
 func (f fusionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	defer r.Body.Close()
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
 	return f(r)
 }
 
@@ -73,7 +75,7 @@ func TestFusionSubmitTimeoutAndPayloadBytes(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		out := captureUploadLog(t)
-		s := NewFusionAnalysisService(nil, nil, "http://private-host", "private-key", 2*time.Hour)
+		s := NewFusionAnalysisService(nil, nil, "http://private-host", "private-key", 2*time.Hour, FusionPreflight{Timeout: 15 * time.Second, Retries: 2})
 		s.client.http.Transport = fusionTransport(func(r *http.Request) (*http.Response, error) {
 			if n, err := io.Copy(io.Discard, r.Body); err != nil || n <= 1024 {
 				t.Fatalf("multipart: %d, %v", n, err)
@@ -82,8 +84,8 @@ func TestFusionSubmitTimeoutAndPayloadBytes(t *testing.T) {
 			return nil, r.Context().Err()
 		})
 		start := time.Now()
-		_, err := s.client.submit(t.Context(), video, 1024, "private-reference", model.FusionOptions{SubtitleProofread: true})
-		if !errors.Is(err, model.ErrFusionTimeout) || time.Since(start) != 2*time.Hour || s.UploadTimeout() != 2*time.Hour {
+		_, err := s.client.submit(t.Context(), video, 1024, "private-reference", model.FusionOptions{SubtitleProofread: true}, "test-transfer")
+		if !errors.Is(err, model.ErrFusionTimeout) || time.Since(start) != 2*time.Hour || s.client.uploadTimeout != 2*time.Hour {
 			t.Fatalf("timeout after %v: %v", time.Since(start), err)
 		}
 		if !strings.Contains(out.String(), "stage=timeout video_bytes=1024 total_bytes=1024 elapsed_ms=7200000") || strings.Contains(out.String(), "private-") {
@@ -101,7 +103,7 @@ func TestFusionUploadEarlyStop(t *testing.T) {
 			cancel()
 			stage = "canceled"
 		}
-		counter := newFusionUploadLog(100)
+		counter := newFusionUploadLog("test-transfer", 100)
 		counter.finish(ctx, model.ErrFusionUnavailable)
 		cancel()
 		counter.Write(make([]byte, 100))

@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/project/model"
 )
 
@@ -22,7 +24,7 @@ type FusionAnalysisService struct {
 }
 
 func NewFusionAnalysisService(repository fusionProjectRepository, openVideo func(string) (*os.File, error),
-	baseURL, apiKey string, uploadTimeout time.Duration) *FusionAnalysisService {
+	baseURL, apiKey string, uploadTimeout time.Duration, preflight FusionPreflight) *FusionAnalysisService {
 	return &FusionAnalysisService{
 		repository: repository,
 		openVideo:  openVideo,
@@ -30,6 +32,7 @@ func NewFusionAnalysisService(repository fusionProjectRepository, openVideo func
 			baseURL:       baseURL,
 			apiKey:        apiKey,
 			uploadTimeout: uploadTimeout,
+			preflight:     preflight,
 			http: &http.Client{
 				// 인증 정보와 영상 파일을 설정한 Fusion 주소에만 전송합니다.
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -38,8 +41,9 @@ func NewFusionAnalysisService(repository fusionProjectRepository, openVideo func
 	}
 }
 
-func (s *FusionAnalysisService) UploadTimeout() time.Duration {
-	return s.client.uploadTimeout
+func (s *FusionAnalysisService) StartTimeout() time.Duration {
+	// 준비 상태와 용량 확인은 각각 독립적인 재시도 예산을 사용합니다.
+	return s.client.uploadTimeout + 2*s.client.preflight.budget()
 }
 
 func (s *FusionAnalysisService) Start(ctx context.Context, userID, projectID, versionID string, options model.FusionOptions) (model.FusionJob, error) {
@@ -62,23 +66,24 @@ func (s *FusionAnalysisService) Start(ctx context.Context, userID, projectID, ve
 	if !info.Mode().IsRegular() || info.Size() <= 0 {
 		return model.FusionJob{}, model.ErrInvalid
 	}
-	if err := s.client.ready(ctx); err != nil {
-		return model.FusionJob{}, err
+	transferID := uuid.NewString()
+	if err := s.client.ready(ctx, transferID); err != nil {
+		return model.FusionJob{}, &model.FusionStartError{Stage: model.FusionStageReady, Err: err}
 	}
-	maxUploadBytes, err := s.client.maxUploadBytes(ctx)
+	maxUploadBytes, err := s.client.maxUploadBytes(ctx, transferID)
 	if err != nil {
-		return model.FusionJob{}, err
+		return model.FusionJob{}, &model.FusionStartError{Stage: model.FusionStageCapabilities, Err: err}
 	}
 	if info.Size() > maxUploadBytes {
 		return model.FusionJob{}, model.ErrFusionVideoLimit
 	}
 	externalID := fusionExternalID(version)
-	job, err := s.client.submit(ctx, file, info.Size(), externalID, options)
+	job, err := s.client.submit(ctx, file, info.Size(), externalID, options, transferID)
 	if err != nil {
-		return model.FusionJob{}, err
+		return model.FusionJob{}, &model.FusionStartError{Stage: model.FusionStageUpload, Err: err}
 	}
 	if !job.valid() || job.ExternalID != externalID {
-		return model.FusionJob{}, model.ErrFusionResponse
+		return model.FusionJob{}, &model.FusionStartError{Stage: model.FusionStageUpload, Err: model.ErrFusionResponse}
 	}
 	return job.publicJob(), nil
 }

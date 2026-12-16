@@ -21,3 +21,22 @@ func TestFusionUploadTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestFusionPreflightSettings(t *testing.T) {
+	for _, tc := range []struct {
+		seconds, retries string
+		timeout          time.Duration
+		extra            int
+	}{
+		{"", "", 15 * time.Second, 2}, {"1", "0", time.Second, 0}, {"60", "1", time.Minute, 1},
+		{"0", "", 0, 0}, {"61", "", 0, 0}, {"01", "", 0, 0}, {"15s", "", 0, 0},
+		{"", "-1", 0, 0}, {"", "3", 0, 0}, {"", "02", 0, 0}, {"", "invalid", 0, 0},
+	} {
+		t.Setenv("FUSION_PREFLIGHT_TIMEOUT_SECONDS", tc.seconds)
+		t.Setenv("FUSION_PREFLIGHT_RETRIES", tc.retries)
+		timeout, extra, err := fusionPreflightSettings()
+		if timeout != tc.timeout || extra != tc.extra || (err != nil) != (tc.timeout == 0) {
+			t.Errorf("settings %q/%q: %v %d %v", tc.seconds, tc.retries, timeout, extra, err)
+		}
+	}
+}

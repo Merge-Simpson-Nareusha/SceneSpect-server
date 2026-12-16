@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -20,7 +21,32 @@ type fusionStub struct {
 	calls chan model.FusionOptions
 }
 
-func (fusionStub) UploadTimeout() time.Duration { return 2 * time.Hour }
+func (fusionStub) StartTimeout() time.Duration { return 2 * time.Hour }
+
+func TestFusionStartFailureStages(t *testing.T) {
+	for _, tc := range []struct {
+		stage   string
+		cause   error
+		status  int
+		message string
+	}{
+		{"ready", model.ErrFusionTimeout, 504, "준비 상태"},
+		{"capabilities", model.ErrFusionTimeout, 504, "용량 제한"},
+		{"capabilities", model.ErrFusionAuth, 502, "연동 인증"},
+		{"ready", model.ErrFusionUnavailable, 503, "영상은 전송되지 않았습니다"},
+		{"upload", model.ErrFusionUnavailable, 503, "접수 여부"},
+		{"upload", model.ErrFusionTimeout, 504, "접수 여부"},
+		{"upload", model.ErrFusionResponse, 502, "응답"},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		respondFusionError(c, &model.FusionStartError{Stage: tc.stage, Err: tc.cause})
+		var body struct{ Error, Stage string }
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.status || body.Stage != tc.stage || !strings.Contains(body.Error, tc.message) {
+			t.Errorf("stage=%s cause=%v: %d %s", tc.stage, tc.cause, w.Code, w.Body)
+		}
+	}
+}
 
 func (s fusionStub) Start(_ context.Context, _, _, _ string, options model.FusionOptions) (model.FusionJob, error) {
 	s.calls <- options

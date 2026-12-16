@@ -124,7 +124,21 @@ Compose는 앱을 시작하기 전에 마이그레이션을 적용합니다. 이
 
 Fusion 연동을 사용하려면 SceneSpect 서버에 `FUSION_API_BASE_URL`과 `FUSION_API_KEY`를 함께 설정합니다. URL에는 스킴, 호스트, 필요한 경우 포트를 포함하고 경로는 생략합니다. `APP_ENV=production`에서는 HTTPS가 필요합니다. AI 서버는 `/ready`와 `/v1/capabilities`를 제공하고, `/v1/analyses`의 생성·조회 응답에 `external_id`를 돌려줘야 합니다.
 
-분석 시작 시 Fusion으로 보내는 영상과 접수 응답에 `FUSION_UPLOAD_TIMEOUT_SECONDS`를 적용합니다. 기본값은 `7200`초(2시간)이며 1~2147483 사이의 정수로 설정합니다. `.env` 변경 후 `docker compose up -d --no-deps app`으로 적용합니다. 웹 저장소의 같은 설정도 맞추고 웹 이미지를 다시 빌드하세요. 준비 상태와 용량 확인은 각각 15초로 유지합니다.
+분석 시작 시 서버는 먼저 `GET /ready`로 준비 상태를, `GET /v1/capabilities`로 영상 용량 제한을 확인합니다. 두 검사를 통과한 뒤에만 `POST /v1/analyses`로 영상을 한 번 보냅니다.
+
+| 백엔드 환경변수 | 기본값 | 적용 범위 |
+| --- | ---: | --- |
+| `FUSION_PREFLIGHT_TIMEOUT_SECONDS` | 15 | 각 사전 확인의 1회 제한 시간(1~60초) |
+| `FUSION_PREFLIGHT_RETRIES` | 2 | 각 단계의 추가 시도 횟수(0~2회). 0이면 한 번만 요청 |
+| `FUSION_UPLOAD_TIMEOUT_SECONDS` | 7200 | 영상 전송과 접수 응답 대기(1~2147483초) |
+
+사전 확인 도중 연결이 끊기거나 시간 초과, HTTP 502·503·504가 발생하면 해당 단계만 1초, 2초 간격으로 다시 시도합니다. 기본 설정에서 한 단계는 최대 약 48초(15초 × 3회 + 3초)를 사용합니다. `Retry-After`가 있거나 인증 거부, 대기열 초과, 응답 형식 오류가 발생하면 재시도하지 않습니다. 요청을 취소하면 대기도 중단합니다. 영상 전송과 작업 상태·결과 조회에는 이 재시도를 적용하지 않습니다.
+
+새 이미지를 배포한 뒤 `.env` 값만 바꿀 때는 `docker compose up -d --no-deps app`으로 적용합니다. 웹과 nginx의 분석 시작 제한 시간에는 사전 확인 시간도 포함됩니다. 전송 제한을 조정할 때는 웹 저장소의 설정과 이미지도 함께 확인하세요.
+
+분석 시작이 실패하면 `docker compose logs -f app | grep -E 'fusion: (preflight|upload)'`로 같은 `transfer_id`의 기록을 확인합니다. `path`는 사전 확인 경로, `attempt`는 시도 번호, `status=0`은 HTTP 응답을 받지 못한 경우입니다. `phase=dns`, `tcp`, `tls`는 각 단계의 시작이며 `connected`는 연결 확보를 뜻합니다. 연결을 재사용하면 DNS와 TCP 기록은 생략될 수 있습니다.
+
+분석 시작 API의 Fusion 통신 오류 응답에는 `error`와 함께 실패 단계인 `stage`를 제공합니다. `ready`와 `capabilities` 단계에서 실패하면 영상을 보내지 않았습니다. `upload` 단계에서 응답이 끊겼다면 Fusion이 이미 접수했을 수 있으므로 재요청 전에 접수 여부를 확인하세요. Fusion이 인증을 거부하면 사용자 로그인과 구분해 502를 반환합니다.
 
 `docker compose logs -f app | grep 'fusion: upload'`으로 전송 상태를 확인합니다. `transfer_id`별로 시작, 읽기 진행 중 약 15초 간격, 영상 본문 읽기 완료, 요청 종료를 기록합니다. `video_bytes`는 HTTP 클라이언트가 읽은 영상 바이트 수이며 multipart 부가 데이터는 제외합니다. `avg_mib_s`는 시작부터 해당 로그까지의 평균 속도(MiB/s)입니다. 수신 측의 저장 완료량은 알 수 없으며 `body_read` 이후에도 접수 응답을 기다릴 수 있습니다.
 

@@ -99,8 +99,9 @@ func main() {
 	projectHandler := projecthandler.NewProjectHandler(projectservice.NewProjectService(projectRepository), mediaStore)
 	var fusionAnalysis projecthandler.FusionAnalysisUseCase
 	if cfg.FusionAPIBaseURL != "" {
-		fusionAnalysis = projectservice.NewFusionAnalysisService(projectRepository, mediaStore.OpenVideo, cfg.FusionAPIBaseURL, cfg.FusionAPIKey, cfg.FusionUploadTimeout)
-		log.Printf("fusion: upload_timeout=%s", cfg.FusionUploadTimeout)
+		checks := projectservice.FusionPreflight{Timeout: cfg.FusionPreflightTimeout, Retries: cfg.FusionPreflightRetries}
+		fusionAnalysis = projectservice.NewFusionAnalysisService(projectRepository, mediaStore.OpenVideo, cfg.FusionAPIBaseURL, cfg.FusionAPIKey, cfg.FusionUploadTimeout, checks)
+		log.Printf("fusion: upload_timeout=%s preflight_timeout=%s preflight_retries=%d", cfg.FusionUploadTimeout, checks.Timeout, checks.Retries)
 	}
 	videoUploadMiB := cfg.MediaVideoUploadMiBPerSecond
 	if videoUploadMiB < 0 {
