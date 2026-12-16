@@ -58,7 +58,9 @@ func TestFusionUploadProgress(t *testing.T) {
 type fusionTransport func(*http.Request) (*http.Response, error)
 
 func (f fusionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	defer r.Body.Close()
+	if r.Body != nil {
+		defer r.Body.Close()
+	}
 	return f(r)
 }
 
