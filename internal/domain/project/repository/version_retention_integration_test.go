@@ -84,14 +84,23 @@ func TestVideoVersionsPreserveIssuesCommentsAndChecklists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 이전 버전 조회는 프로젝트 대표 영상을 바꾸지 않아야 합니다.
-	previous, err := projects.Version(ctx, fixture.member, project.ID, first.ID)
-	if err != nil || previous.IsCurrent || previous.VideoURL != firstURL {
-		t.Fatalf("previous version = %+v, %v", previous, err)
+	// 팀원이 버전을 오가도 팀장이 보는 대표 영상과 목록의 isCurrent는 유지됩니다.
+	for _, want := range []model.ProjectVersion{first, second, first} {
+		viewed, err := projects.Version(ctx, fixture.member, project.ID, want.ID)
+		if err != nil || viewed.ID != want.ID || viewed.VideoURL != want.VideoURL || viewed.IsCurrent != (want.ID == second.ID) {
+			t.Fatalf("viewer read version %d: id=%s current=%t err=%v", want.VersionNumber, viewed.ID, viewed.IsCurrent, err)
+		}
+		currentProject, err := projects.Get(ctx, fixture.leader, project.ID)
+		if err != nil || currentProject.VideoURL == nil || *currentProject.VideoURL != secondURL {
+			t.Fatalf("representative video changed after reading version %d: %v", want.VersionNumber, err)
+		}
+		listed, err := projects.Versions(ctx, fixture.leader, project.ID)
+		if err != nil || len(listed) != 2 || listed[0].ID != second.ID || !listed[0].IsCurrent || listed[1].IsCurrent {
+			t.Fatalf("unexpected current version after reading version %d: %v", want.VersionNumber, err)
+		}
 	}
-	currentProject, err := projects.Get(ctx, fixture.member, project.ID)
-	if err != nil || currentProject.VideoURL == nil || *currentProject.VideoURL != secondURL {
-		t.Fatalf("project after viewing previous version = %+v, %v", currentProject, err)
+	if _, err := projects.Version(ctx, fixture.member, project.ID, fixture.version); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("read another project's version = %v, want ErrNotFound", err)
 	}
 	if err := projects.SetCurrentVersion(ctx, fixture.member, project.ID, first.ID); !errors.Is(err, model.ErrForbidden) {
 		t.Fatalf("viewer switch error = %v, want ErrForbidden", err)
@@ -143,4 +152,43 @@ func TestVideoVersionsPreserveIssuesCommentsAndChecklists(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSelectedProjectVersionReadsFollowViewerAccess(t *testing.T) {
+	pool := analysisTestPool(t)
+	f := newAnalysisFixture(t, pool)
+	projects := service.NewProjectService(NewPostgresRepository(pool))
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `UPDATE projects SET visibility='SELECTED' WHERE id=$1`, f.project); err != nil {
+		t.Fatal(err)
+	}
+
+	assertHidden := func(t *testing.T) {
+		t.Helper()
+		if _, err := projects.Versions(ctx, f.member, f.project); !errors.Is(err, model.ErrNotFound) {
+			t.Fatalf("version list without access = %v, want ErrNotFound", err)
+		}
+		if _, err := projects.Version(ctx, f.member, f.project, f.version); !errors.Is(err, model.ErrNotFound) {
+			t.Fatalf("version detail without access = %v, want ErrNotFound", err)
+		}
+	}
+	assertHidden(t)
+	if err := projects.Grant(ctx, f.leader, f.project, f.member, model.ViewerAccess); err != nil {
+		t.Fatal(err)
+	}
+	list, err := projects.Versions(ctx, f.member, f.project)
+	if err != nil || len(list) != 1 || list[0].ID != f.version {
+		t.Fatalf("viewer version list: count=%d err=%v", len(list), err)
+	}
+	version, err := projects.Version(ctx, f.member, f.project, f.version)
+	if err != nil || version.ID != f.version || version.ProjectID != f.project {
+		t.Fatalf("viewer version detail: id=%s err=%v", version.ID, err)
+	}
+	if err := projects.SetCurrentVersion(ctx, f.member, f.project, f.version); !errors.Is(err, model.ErrForbidden) {
+		t.Fatalf("viewer switch error = %v, want ErrForbidden", err)
+	}
+	if err := projects.Revoke(ctx, f.leader, f.project, f.member); err != nil {
+		t.Fatal(err)
+	}
+	assertHidden(t)
 }
