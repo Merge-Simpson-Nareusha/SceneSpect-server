@@ -20,7 +20,7 @@ type fusionStub struct {
 	calls chan model.FusionOptions
 }
 
-func (fusionStub) UploadTimeout() time.Duration { return 2 * time.Hour }
+func (fusionStub) StartTimeout() time.Duration { return 2 * time.Hour }
 
 func (s fusionStub) Start(_ context.Context, _, _, _ string, options model.FusionOptions) (model.FusionJob, error) {
 	s.calls <- options

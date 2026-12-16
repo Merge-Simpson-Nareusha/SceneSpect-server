@@ -100,7 +100,7 @@ func TestFusionAnalysisRoundTrip(t *testing.T) {
 
 	service := NewFusionAnalysisService(fusionTestRepository{}, func(string) (*os.File, error) {
 		return os.Open(filename)
-	}, upstream.URL, apiKey, 2*time.Hour)
+	}, upstream.URL, apiKey, 2*time.Hour, FusionPreflight{Timeout: 15 * time.Second, Retries: 2})
 	ctx := context.Background()
 	if _, err := service.Start(ctx, "viewer", projectID, versionID, model.FusionOptions{SubtitleProofread: true}); !errors.Is(err, model.ErrForbidden) {
 		t.Fatalf("viewer Start err = %v, want ErrForbidden", err)
@@ -151,12 +151,12 @@ func TestFusionResponseLimits(t *testing.T) {
 				io.WriteString(w, tc.body)
 			}))
 			defer srv.Close()
-			client := fusionClient{baseURL: srv.URL, http: srv.Client()}
+			client := fusionClient{baseURL: srv.URL, http: srv.Client(), preflight: FusionPreflight{Timeout: 15 * time.Second}}
 			var err error
 			if tc.ready {
-				err = client.ready(t.Context())
+				err = client.ready(t.Context(), "test-transfer")
 			} else {
-				_, err = client.maxUploadBytes(t.Context())
+				_, err = client.maxUploadBytes(t.Context(), "test-transfer")
 			}
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
@@ -176,11 +176,11 @@ func TestFusionReusesReadyConnection(t *testing.T) {
 		io.WriteString(w, `{"max_upload_bytes":100}`)
 	}))
 	defer srv.Close()
-	client := fusionClient{baseURL: srv.URL, http: srv.Client()}
-	if err := client.ready(t.Context()); err != nil {
+	client := fusionClient{baseURL: srv.URL, http: srv.Client(), preflight: FusionPreflight{Timeout: 15 * time.Second}}
+	if err := client.ready(t.Context(), "test-transfer"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.maxUploadBytes(t.Context()); err != nil {
+	if _, err := client.maxUploadBytes(t.Context(), "test-transfer"); err != nil {
 		t.Fatal(err)
 	}
 	if <-peers != <-peers {
@@ -214,8 +214,8 @@ func TestFusionSubmitDoesNotReplayVideo(t *testing.T) {
 				w.WriteHeader(tc.status)
 			}))
 			defer srv.Close()
-			service := NewFusionAnalysisService(nil, nil, srv.URL, "fixture", 2*time.Hour)
-			_, err := service.client.submit(t.Context(), video, 7, "test", model.FusionOptions{})
+			service := NewFusionAnalysisService(nil, nil, srv.URL, "fixture", 2*time.Hour, FusionPreflight{Timeout: 15 * time.Second, Retries: 2})
+			_, err := service.client.submit(t.Context(), video, 7, "test", model.FusionOptions{}, "test-transfer")
 			if !errors.Is(err, tc.want) || requests.Load() != 1 {
 				t.Fatalf("requests=%d err=%v", requests.Load(), err)
 			}
@@ -264,7 +264,7 @@ func TestFusionLargeUploadEarlyRejection(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer srv.Close()
-	client := NewFusionAnalysisService(nil, nil, srv.URL, "fixture", 2*time.Hour).client
+	client := NewFusionAnalysisService(nil, nil, srv.URL, "fixture", 2*time.Hour, FusionPreflight{Timeout: 15 * time.Second, Retries: 2}).client
 	// 파일을 읽으면 실패합니다. 헤더 단계에서 거절되면 큐 오류가 그대로 전달돼야 합니다.
 	video, err := os.CreateTemp(t.TempDir(), "video-*.mp4")
 	if err != nil {
@@ -273,7 +273,7 @@ func TestFusionLargeUploadEarlyRejection(t *testing.T) {
 	if err := video.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, err = client.submit(t.Context(), video, fusionExpectContinueBytes, "test", model.FusionOptions{SubtitleProofread: true})
+	_, err = client.submit(t.Context(), video, fusionExpectContinueBytes, "test", model.FusionOptions{SubtitleProofread: true}, "test-transfer")
 	if !errors.Is(err, model.ErrFusionQueueFull) {
 		t.Fatalf("early rejection: %v", err)
 	}
@@ -288,12 +288,12 @@ func TestFusionCancellationStopsResponseRead(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
-	client := fusionClient{baseURL: srv.URL, http: srv.Client()}
+	client := fusionClient{baseURL: srv.URL, http: srv.Client(), preflight: FusionPreflight{Timeout: 15 * time.Second}}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := client.maxUploadBytes(ctx)
+		_, err := client.maxUploadBytes(ctx, "test-transfer")
 		done <- err
 	}()
 	select {
@@ -379,7 +379,7 @@ func TestFusionSubtitleRequest(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	s := NewFusionAnalysisService(fusionTestRepository{}, func(string) (*os.File, error) { return os.Open(path) }, server.URL, "fixture", 2*time.Hour)
+	s := NewFusionAnalysisService(fusionTestRepository{}, func(string) (*os.File, error) { return os.Open(path) }, server.URL, "fixture", 2*time.Hour, FusionPreflight{Timeout: 15 * time.Second, Retries: 2})
 	job, err := s.Start(t.Context(), "editor", projectID, versionID, model.FusionOptions{SubtitleProofread: true})
 	if err != nil || job.SubtitleStatus != "pending" {
 		t.Fatalf("start: %+v %v", job, err)

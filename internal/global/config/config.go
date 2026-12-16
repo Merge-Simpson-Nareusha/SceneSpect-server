@@ -31,6 +31,8 @@ type Config struct {
 	MediaVideoUploadMiBPerSecond                         int64
 	FusionAPIBaseURL, FusionAPIKey                       string
 	FusionUploadTimeout                                  time.Duration
+	FusionPreflightTimeout                               time.Duration
+	FusionPreflightRetries                               int
 	OAuth                                                OAuthConfig
 }
 
@@ -117,6 +119,9 @@ func Load() (Config, error) {
 	if c.FusionUploadTimeout, err = fusionUploadTimeout(); err != nil {
 		return c, err
 	}
+	if c.FusionPreflightTimeout, c.FusionPreflightRetries, err = fusionPreflightSettings(); err != nil {
+		return c, err
+	}
 	if c.AccessTTL, err = time.ParseDuration(env("ACCESS_TOKEN_TTL", "15m")); err != nil || c.AccessTTL < time.Minute || c.AccessTTL > 30*time.Minute {
 		return c, errors.New("ACCESS_TOKEN_TTL must be between 1m and 30m")
 	}
@@ -159,6 +164,20 @@ func Load() (Config, error) {
 		return c, errors.New("production requires secure cookies, HTTPS WEB_ORIGIN, CORS_ORIGINS and API_BASE_URL, and SMTP STARTTLS")
 	}
 	return c, nil
+}
+
+func fusionPreflightSettings() (time.Duration, int, error) {
+	raw := env("FUSION_PREFLIGHT_TIMEOUT_SECONDS", "15")
+	seconds, err := strconv.Atoi(raw)
+	if err != nil || seconds < 1 || seconds > 60 || strconv.Itoa(seconds) != raw {
+		return 0, 0, errors.New("FUSION_PREFLIGHT_TIMEOUT_SECONDS must be between 1 and 60 without leading zeros")
+	}
+	raw = env("FUSION_PREFLIGHT_RETRIES", "2")
+	retries, err := strconv.Atoi(raw)
+	if err != nil || retries < 0 || retries > 2 || strconv.Itoa(retries) != raw {
+		return 0, 0, errors.New("FUSION_PREFLIGHT_RETRIES must be 0, 1 or 2")
+	}
+	return time.Duration(seconds) * time.Second, retries, nil
 }
 
 func fusionUploadTimeout() (time.Duration, error) {

@@ -32,14 +32,14 @@ func BenchmarkFusionSubmit(b *testing.B) {
 		io.WriteString(w, `{"analysis_id":"8a9bd5d4e92347e994d3c714e9e917d4","status":"queued","external_id":"test"}`)
 	}))
 	defer server.Close()
-	client := NewFusionAnalysisService(nil, nil, server.URL, "fixture", 2*time.Hour).client
+	client := NewFusionAnalysisService(nil, nil, server.URL, "fixture", 2*time.Hour, FusionPreflight{Timeout: 15 * time.Second, Retries: 2}).client
 	for _, name := range []string{"off", "on"} {
 		b.Run(name, func(b *testing.B) {
 			options := model.FusionOptions{SubtitleProofread: name == "on"}
 			b.SetBytes(size)
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, err := client.submit(b.Context(), video, size, "test", options); err != nil {
+				if _, err := client.submit(b.Context(), video, size, "test", options, "test-transfer"); err != nil {
 					b.Fatal(err)
 				}
 			}
