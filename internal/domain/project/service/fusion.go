@@ -22,19 +22,24 @@ type FusionAnalysisService struct {
 }
 
 func NewFusionAnalysisService(repository fusionProjectRepository, openVideo func(string) (*os.File, error),
-	baseURL, apiKey string) *FusionAnalysisService {
+	baseURL, apiKey string, uploadTimeout time.Duration) *FusionAnalysisService {
 	return &FusionAnalysisService{
 		repository: repository,
 		openVideo:  openVideo,
 		client: fusionClient{
-			baseURL: baseURL,
-			apiKey:  apiKey,
+			baseURL:       baseURL,
+			apiKey:        apiKey,
+			uploadTimeout: uploadTimeout,
 			http: &http.Client{
 				// 인증 정보와 영상 파일을 설정한 Fusion 주소에만 전송합니다.
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			},
 		},
 	}
+}
+
+func (s *FusionAnalysisService) UploadTimeout() time.Duration {
+	return s.client.uploadTimeout
 }
 
 func (s *FusionAnalysisService) Start(ctx context.Context, userID, projectID, versionID string, options model.FusionOptions) (model.FusionJob, error) {

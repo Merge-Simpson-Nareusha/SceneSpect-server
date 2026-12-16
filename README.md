@@ -124,6 +124,10 @@ Compose는 앱을 시작하기 전에 마이그레이션을 적용합니다. 이
 
 Fusion 연동을 사용하려면 SceneSpect 서버에 `FUSION_API_BASE_URL`과 `FUSION_API_KEY`를 함께 설정합니다. URL에는 스킴, 호스트, 필요한 경우 포트를 포함하고 경로는 생략합니다. `APP_ENV=production`에서는 HTTPS가 필요합니다. AI 서버는 `/ready`와 `/v1/capabilities`를 제공하고, `/v1/analyses`의 생성·조회 응답에 `external_id`를 돌려줘야 합니다.
 
+분석 시작 시 Fusion으로 보내는 영상과 접수 응답에 `FUSION_UPLOAD_TIMEOUT_SECONDS`를 적용합니다. 기본값은 `7200`초(2시간)이며 1~2147483 사이의 정수로 설정합니다. `.env` 변경 후 `docker compose up -d --no-deps app`으로 적용합니다. 웹 저장소의 같은 설정도 맞추고 웹 이미지를 다시 빌드하세요. 준비 상태와 용량 확인은 각각 15초로 유지합니다.
+
+`docker compose logs -f app | grep 'fusion: upload'`으로 전송 상태를 확인합니다. `transfer_id`별로 시작, 읽기 진행 중 약 15초 간격, 영상 본문 읽기 완료, 요청 종료를 기록합니다. `video_bytes`는 HTTP 클라이언트가 읽은 영상 바이트 수이며 multipart 부가 데이터는 제외합니다. `avg_mib_s`는 시작부터 해당 로그까지의 평균 속도(MiB/s)입니다. 수신 측의 저장 완료량은 알 수 없으며 `body_read` 이후에도 접수 응답을 기다릴 수 있습니다.
+
 1. 먼저 영상을 업로드해 프로젝트 또는 영상 버전에 연결합니다.
 2. 프로젝트 편집 권한으로 해당 버전의 `POST .../analysis-jobs`를 호출합니다. 자막 오탈자 검수도 요청하려면 JSON 본문 `{"subtitleProofread":true}`를 보냅니다. 이때만 영상과 함께 Fusion에 `subtitle_proofread=true`를 전송합니다. 본문 생략, `{}`, `false` 옵션은 기존 영상 분석만 요청합니다. 잘못된 옵션은 `400`, 1 KiB를 초과하는 본문은 `413`입니다. 접수되면 `202`와 `job.analysisId`를 반환합니다. 접수와 상태 조회 응답의 `job.subtitleStatus`는 Fusion이 제공할 때만 표시하며 `not_requested`, `pending`, `succeeded`, `partial`, `failed` 중 하나입니다.
 3. `GET .../analysis-jobs/{jobId}`를 5~10초 간격으로 조회합니다. `succeeded`이면 `GET .../analysis-jobs/{jobId}/result`에서 결과를 받습니다.

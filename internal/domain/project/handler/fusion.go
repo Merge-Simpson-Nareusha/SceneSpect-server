@@ -14,6 +14,7 @@ import (
 )
 
 type FusionAnalysisUseCase interface {
+	UploadTimeout() time.Duration
 	Start(context.Context, string, string, string, model.FusionOptions) (model.FusionJob, error)
 	Status(context.Context, string, string, string, string) (model.FusionJob, error)
 	Result(context.Context, string, string, string, string) (model.FusionResult, error)
@@ -41,7 +42,7 @@ func RegisterFusionAnalysis(routes *gin.RouterGroup, auth gin.HandlerFunc, fusio
 		}
 		// 영상 전송과 readiness 확인에만 일반 API보다 긴 응답 기한을 허용합니다.
 		controller := http.NewResponseController(c.Writer)
-		if err := controller.SetWriteDeadline(time.Now().Add(model.FusionUploadTimeout + 45*time.Second)); err != nil {
+		if err := controller.SetWriteDeadline(time.Now().Add(fusion.UploadTimeout() + 45*time.Second)); err != nil {
 			respondError(c, err)
 			return
 		}

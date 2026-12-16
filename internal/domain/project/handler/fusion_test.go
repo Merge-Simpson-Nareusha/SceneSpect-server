@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -18,6 +19,8 @@ type fusionStub struct {
 	FusionAnalysisUseCase
 	calls chan model.FusionOptions
 }
+
+func (fusionStub) UploadTimeout() time.Duration { return 2 * time.Hour }
 
 func (s fusionStub) Start(_ context.Context, _, _, _ string, options model.FusionOptions) (model.FusionJob, error) {
 	s.calls <- options
