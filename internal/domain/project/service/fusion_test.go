@@ -100,7 +100,7 @@ func TestFusionAnalysisRoundTrip(t *testing.T) {
 
 	service := NewFusionAnalysisService(fusionTestRepository{}, func(string) (*os.File, error) {
 		return os.Open(filename)
-	}, upstream.URL, apiKey)
+	}, upstream.URL, apiKey, 2*time.Hour)
 	ctx := context.Background()
 	if _, err := service.Start(ctx, "viewer", projectID, versionID, model.FusionOptions{SubtitleProofread: true}); !errors.Is(err, model.ErrForbidden) {
 		t.Fatalf("viewer Start err = %v, want ErrForbidden", err)
@@ -214,7 +214,7 @@ func TestFusionSubmitDoesNotReplayVideo(t *testing.T) {
 				w.WriteHeader(tc.status)
 			}))
 			defer srv.Close()
-			service := NewFusionAnalysisService(nil, nil, srv.URL, "fixture")
+			service := NewFusionAnalysisService(nil, nil, srv.URL, "fixture", 2*time.Hour)
 			_, err := service.client.submit(t.Context(), video, 7, "test", model.FusionOptions{})
 			if !errors.Is(err, tc.want) || requests.Load() != 1 {
 				t.Fatalf("requests=%d err=%v", requests.Load(), err)
@@ -264,7 +264,7 @@ func TestFusionLargeUploadEarlyRejection(t *testing.T) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	defer srv.Close()
-	client := NewFusionAnalysisService(nil, nil, srv.URL, "fixture").client
+	client := NewFusionAnalysisService(nil, nil, srv.URL, "fixture", 2*time.Hour).client
 	// 파일을 읽으면 실패합니다. 헤더 단계에서 거절되면 큐 오류가 그대로 전달돼야 합니다.
 	video, err := os.CreateTemp(t.TempDir(), "video-*.mp4")
 	if err != nil {
@@ -379,7 +379,7 @@ func TestFusionSubtitleRequest(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	s := NewFusionAnalysisService(fusionTestRepository{}, func(string) (*os.File, error) { return os.Open(path) }, server.URL, "fixture")
+	s := NewFusionAnalysisService(fusionTestRepository{}, func(string) (*os.File, error) { return os.Open(path) }, server.URL, "fixture", 2*time.Hour)
 	job, err := s.Start(t.Context(), "editor", projectID, versionID, model.FusionOptions{SubtitleProofread: true})
 	if err != nil || job.SubtitleStatus != "pending" {
 		t.Fatalf("start: %+v %v", job, err)

@@ -29,9 +29,10 @@ const (
 var fusionJobID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type fusionClient struct {
-	baseURL string
-	apiKey  string
-	http    *http.Client
+	baseURL       string
+	apiKey        string
+	http          *http.Client
+	uploadTimeout time.Duration
 }
 
 type fusionJobResponse struct {
@@ -99,11 +100,14 @@ func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, e
 		return job, err
 	}
 	data := framing.Bytes()
-	body := io.MultiReader(bytes.NewReader(data[:prefixLength]), io.NewSectionReader(video, 0, size), bytes.NewReader(data[prefixLength:]))
-	ctx, cancel := context.WithTimeout(ctx, model.FusionUploadTimeout)
+	transfer := newFusionUploadLog(size)
+	payload := io.TeeReader(io.NewSectionReader(video, 0, size), transfer)
+	body := io.MultiReader(bytes.NewReader(data[:prefixLength]), payload, bytes.NewReader(data[prefixLength:]))
+	ctx, cancel := context.WithTimeout(ctx, c.uploadTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+fusionAnalysesPath, body)
 	if err != nil {
+		transfer.finish(ctx, model.ErrFusionResponse)
 		return job, model.ErrFusionResponse
 	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
@@ -114,6 +118,7 @@ func (c *fusionClient) submit(ctx context.Context, video *os.File, size int64, e
 	}
 	req.ContentLength = size + int64(len(data))
 	err = c.send(req, http.StatusAccepted, fusionSmallResponse, &job)
+	transfer.finish(ctx, err)
 	return job, err
 }
 

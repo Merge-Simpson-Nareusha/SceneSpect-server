@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/Merge-Simpson-Nareusha/SceneSpect-server/internal/domain/project/model"
 )
@@ -31,7 +32,7 @@ func BenchmarkFusionSubmit(b *testing.B) {
 		io.WriteString(w, `{"analysis_id":"8a9bd5d4e92347e994d3c714e9e917d4","status":"queued","external_id":"test"}`)
 	}))
 	defer server.Close()
-	client := NewFusionAnalysisService(nil, nil, server.URL, "fixture").client
+	client := NewFusionAnalysisService(nil, nil, server.URL, "fixture", 2*time.Hour).client
 	for _, name := range []string{"off", "on"} {
 		b.Run(name, func(b *testing.B) {
 			options := model.FusionOptions{SubtitleProofread: name == "on"}

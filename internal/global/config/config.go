@@ -30,6 +30,7 @@ type Config struct {
 	MediaVideoUserQuotaBytes                             int64
 	MediaVideoUploadMiBPerSecond                         int64
 	FusionAPIBaseURL, FusionAPIKey                       string
+	FusionUploadTimeout                                  time.Duration
 	OAuth                                                OAuthConfig
 }
 
@@ -113,6 +114,9 @@ func Load() (Config, error) {
 	} else if c.MediaVideoUploadMiBPerSecond, err = strconv.ParseInt(raw, 10, 64); err != nil || c.MediaVideoUploadMiBPerSecond < 0 || c.MediaVideoUploadMiBPerSecond > 10240 {
 		return c, errors.New("MEDIA_VIDEO_UPLOAD_MIB_PER_SEC must be auto, 0 (unlimited) or up to 10240")
 	}
+	if c.FusionUploadTimeout, err = fusionUploadTimeout(); err != nil {
+		return c, err
+	}
 	if c.AccessTTL, err = time.ParseDuration(env("ACCESS_TOKEN_TTL", "15m")); err != nil || c.AccessTTL < time.Minute || c.AccessTTL > 30*time.Minute {
 		return c, errors.New("ACCESS_TOKEN_TTL must be between 1m and 30m")
 	}
@@ -155,6 +159,16 @@ func Load() (Config, error) {
 		return c, errors.New("production requires secure cookies, HTTPS WEB_ORIGIN, CORS_ORIGINS and API_BASE_URL, and SMTP STARTTLS")
 	}
 	return c, nil
+}
+
+func fusionUploadTimeout() (time.Duration, error) {
+	raw := env("FUSION_UPLOAD_TIMEOUT_SECONDS", "7200")
+	seconds, err := strconv.ParseUint(raw, 10, 32)
+	// 웹 타이머도 같은 초 단위 설정을 밀리초로 변환해 사용합니다.
+	if err != nil || raw[0] == '0' || seconds > 2_147_483 {
+		return 0, errors.New("FUSION_UPLOAD_TIMEOUT_SECONDS must be between 1 and 2147483 without leading zeros")
+	}
+	return time.Duration(seconds) * time.Second, nil
 }
 
 // # 필수 비밀 설정 조회 기능

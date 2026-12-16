@@ -7,6 +7,7 @@ services:
       DATABASE_URL: postgres://scenespect:${POSTGRES_PASSWORD}@postgres:5432/scenespect?sslmode=disable
       REDIS_URL: redis://redis:6379/0
       MEDIA_STORAGE_DIR: /app/uploads
+      FUSION_UPLOAD_TIMEOUT_SECONDS: "${FUSION_UPLOAD_TIMEOUT_SECONDS:-7200}"
     command: ["/bin/sh", "-c", "/app/migrate && exec /app/server"]
     volumes:
       - uploads:/app/uploads

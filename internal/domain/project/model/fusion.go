@@ -3,10 +3,7 @@ package model
 import (
 	"encoding/json"
 	"errors"
-	"time"
 )
-
-const FusionUploadTimeout = 5 * time.Minute
 
 var (
 	ErrFusionUnavailable = errors.New("Fusion 분석 서버를 사용할 수 없습니다")
