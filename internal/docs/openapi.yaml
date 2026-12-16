@@ -3073,7 +3073,7 @@ paths:
     post:
       tags: [Projects]
       summary: 영상 버전의 Fusion 분석 요청
-      description: 저장된 버전 영상을 Fusion에 전송합니다. 프로젝트 편집 권한이 필요합니다. 본문이나 옵션을 생략하면 자막 검수를 요청하지 않습니다.
+      description: 저장된 버전 영상을 Fusion에 전송합니다. 프로젝트 편집 권한이 필요합니다. 본문이나 옵션을 생략하면 자막 검수를 요청하지 않습니다. 준비 상태와 용량 확인 중 일시적인 오류가 발생하면 해당 확인만 최대 두 번 더 시도합니다. 영상은 자동으로 재전송하지 않습니다.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: false
@@ -3102,9 +3102,21 @@ paths:
         '413': { description: 요청 본문 1 KiB 초과 또는 Fusion 영상 크기·길이 한도 초과 }
         '415': { description: Fusion에서 지원하지 않는 영상 형식 }
         '429': { description: Fusion 분석 대기열 가득 참 }
-        '502': { description: Fusion 서버 응답 오류 }
-        '503': { description: Fusion 연결 설정이 없거나 서버를 사용할 수 없음 }
-        '504': { description: Fusion 서버 요청 시간 초과 }
+        '502':
+          description: Fusion 연동 인증 거부 또는 응답 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FusionStartFailure' }
+        '503':
+          description: Fusion 연결 설정이 없거나 서버를 사용할 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FusionStartFailure' }
+        '504':
+          description: Fusion 사전 확인 또는 영상 전송 및 접수 응답 시간 초과
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FusionStartFailure' }
   /api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs/{jobId}:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -4620,6 +4632,15 @@ components:
       properties:
         videoUrl: { type: string, description: 업로드 응답의 서명 url을 그대로 전달합니다. 업로드한 사용자에게 묶인 URL이며 1시간 안에 등록해야 합니다. }
         fileName: { type: string, maxLength: 255, description: 업로드 응답의 fileName입니다. 생략하면 videoUrl의 파일명을 사용합니다. }
+    FusionStartFailure:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        stage:
+          type: string
+          enum: [ready, capabilities, upload]
+          description: 준비 상태 확인, 용량 확인, 영상 전송 및 접수 단계입니다. 설정 누락 시 생략됩니다. upload 단계에서는 재요청 전에 접수 여부를 확인하세요.
     FusionJobResponse:
       type: object
       required: [job]
