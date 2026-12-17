@@ -1,24 +1,90 @@
 # SceneSpect API 서버
 
-Go와 Gin 기반의 SceneSpect API 서버입니다. 계정·세션, OAuth 로그인, 팀과 프로젝트 관리, 프로필 및 화면 설정, 이미지 업로드 API를 제공합니다. PostgreSQL은 영속 데이터, Redis는 가입·인증·OAuth 임시 상태에 사용합니다.
+영상 검수 협업 서비스 SceneSpect의 Go·Gin 기반 API 서버입니다. 계정과 팀, 프로젝트와 영상 버전을 관리하고, 영상 분석 및 검수 결과를 제공합니다. PostgreSQL은 영속 데이터를, Redis는 가입·인증·OAuth의 임시 상태를 저장합니다.
+
+## 목차
+
+- [주요 기능](#주요-기능)
+- [로컬 실행](#로컬-실행)
+- [주요 API](#주요-api)
+- [계정 및 OAuth 설정](#계정-및-oauth-설정)
+- [이미지·영상 저장](#이미지영상-저장)
+- [영상 분석 결과](#영상-분석-결과)
+- [패키지 구조](#패키지-구조)
+- [운영 점검](#운영-점검)
+- [검증](#검증)
+
+## 주요 기능
+
+- **계정과 인증**: 이메일 가입·로그인, 비밀번호 재설정, 계정 탈퇴, Google·Kakao·X·Apple OAuth 및 세션 관리
+- **팀과 프로젝트**: 팀 초대·가입 요청, 멤버와 권한 관리, 프로젝트 공개 범위와 진행 상태 관리
+- **영상과 협업**: 이미지 및 MP4 업로드, 분할 업로드와 서명 재생 URL, 영상 버전 조회·전환·다운로드, 버전별 체크리스트와 이슈·댓글
+- **영상 분석**: Fusion 분석 작업 요청과 결과 저장·이력, 이벤트 검토, 선택적 자막 오탈자 검수
 
 ## 로컬 실행
 
-```sh
-cp .env.example .env
-# .env의 JWT_SECRET, CODE_SECRET를 서로 다른 `openssl rand -base64 32` 값으로 교체
-docker compose up --build
-```
+### 준비 사항
 
-서비스가 준비되면 다음 주소를 사용할 수 있습니다.
+- Docker와 Docker Compose. Compose는 PostgreSQL 17, Redis 7과 API 서버를 실행합니다.
+- 비밀 값 생성을 위한 `openssl`. 로컬에서 Go 명령을 실행하려면 `go.mod`에 지정된 Go 1.27.5가 필요합니다.
+- 기본 포트: API `8080`, PostgreSQL `5432`, Redis `6379`. 충돌 시 `.env`의 `APP_PORT`, `POSTGRES_PORT`, `REDIS_PORT`를 변경합니다.
 
-- 상태 확인: `http://localhost:8080/healthz`
-- Swagger UI: `http://localhost:8080/swagger`
-- OpenAPI 문서: `http://localhost:8080/openapi.yaml`
+### 설정 및 시작
 
-호스트에서 PostgreSQL이나 Redis에 직접 연결할 때는 `127.0.0.1`과 `POSTGRES_PORT` 또는 `REDIS_PORT`를 사용합니다. 두 포트는 Docker 호스트의 루프백 주소에만 바인딩됩니다.
+1. 저장소를 내려받고 설정 파일을 만듭니다.
 
-Swagger UI는 `/swagger-ui/index.html`에서 제공하며 기존 `/swagger` 주소도 사용할 수 있습니다. Springdoc 호환 OpenAPI JSON은 `/v3/api-docs`, YAML은 `/openapi.yaml`에서 제공됩니다. UI 정적 리소스는 CDN에서 가져오므로 브라우저가 인터넷에 연결되어 있어야 합니다. `WEB_ORIGIN`은 OAuth 이동에 사용할 기본 origin이고, `CORS_ORIGINS`는 쉼표로 구분한 정확한 허용 origin 목록입니다. 운영에서는 SMTP, `COOKIE_SECURE=true`, HTTPS `WEB_ORIGIN`, `CORS_ORIGINS`, `API_BASE_URL`을 사용해야 합니다.
+   ```sh
+   git clone https://github.com/Merge-Simpson-Nareusha/SceneSpect-server.git
+   cd SceneSpect-server
+   cp .env.example .env
+   ```
+
+2. `.env`에서 `POSTGRES_PASSWORD`를 영문과 숫자로 된 새 비밀번호로 변경하고, 아래 명령을 두 번 실행해 얻은 서로 다른 값을 각각 `JWT_SECRET`, `CODE_SECRET`에 설정합니다.
+
+   ```sh
+   openssl rand -base64 32
+   ```
+
+   Compose는 이 비밀번호로 PostgreSQL 연결 URL도 구성하므로 URL에서 특별한 의미가 있는 문자는 피합니다. 기존 `postgres-data` 볼륨이 있는 경우 `.env`의 값만 변경해도 데이터베이스의 기존 비밀번호가 바뀌지는 않습니다. `.env`에는 비밀 값이 들어가므로 저장소에 커밋하지 마세요. OAuth, SMTP, Discord와 Fusion 설정은 사용하는 기능에 맞게 추가합니다.
+
+3. 컨테이너를 빌드하고 실행합니다.
+
+   ```sh
+   docker compose up --build -d --wait
+   docker compose ps
+   curl -fsS http://localhost:8080/healthz
+   ```
+
+   Compose는 PostgreSQL과 Redis의 준비를 기다린 뒤 마이그레이션을 적용하고 서버를 시작합니다. `APP_PORT`를 변경했다면 `curl` 주소에도 해당 포트를 사용합니다. `APP_PORT`를 바꾸어 API를 다른 포트에서 사용한다면 `.env`의 `API_BASE_URL`도 실제 API 주소에 맞춥니다. 기본 `SMTP_HOST=console`은 개발용이며 팀 초대에는 실제 SMTP 설정이 필요합니다.
+
+4. 종료할 때는 `docker compose down`을 실행합니다. PostgreSQL, Redis와 업로드 파일은 Docker 볼륨에 보존됩니다.
+
+기본 주소는 다음과 같습니다.
+
+| 항목 | 주소 |
+| --- | --- |
+| 상태 확인 | http://localhost:8080/healthz |
+| Swagger UI | http://localhost:8080/swagger |
+| OpenAPI YAML | http://localhost:8080/openapi.yaml |
+| OpenAPI JSON | http://localhost:8080/v3/api-docs |
+
+Swagger UI는 `/swagger-ui/index.html`에서도 사용할 수 있습니다. UI 정적 리소스는 CDN에서 가져오므로 브라우저의 인터넷 연결이 필요합니다. 호스트에서 PostgreSQL과 Redis에 직접 연결할 때는 `127.0.0.1`과 설정한 포트를 사용합니다. 두 포트는 Docker 호스트의 루프백에만 바인딩됩니다.
+
+### 주요 환경 변수
+
+전체 항목과 기본값은 [.env.example](.env.example)을 참고하세요.
+
+| 변수 | 용도 |
+| --- | --- |
+| `POSTGRES_PASSWORD`, `JWT_SECRET`, `CODE_SECRET` | 로컬 DB 비밀번호와 서로 다른 인증 비밀 값 |
+| `APP_PORT`, `POSTGRES_PORT`, `REDIS_PORT` | 호스트에 노출할 포트 |
+| `WEB_ORIGIN`, `CORS_ORIGINS`, `API_BASE_URL` | 웹 주소, 쉼표로 구분한 허용 origin, API 주소 |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | 가입·재설정 및 팀 초대 메일 발송 |
+| `OAUTH_*`, `DISCORD_*` | 선택적 OAuth 공급자 및 개발용 Discord 전달 |
+| `MEDIA_*` | 업로드 저장 위치와 용량·속도 제한 |
+| `FUSION_API_BASE_URL`, `FUSION_API_KEY` | 선택적 Fusion 분석 서버 주소와 전용 키. 함께 설정 |
+
+`WEB_ORIGIN`은 OAuth 이동에 사용할 기본 origin이고 `CORS_ORIGINS`는 정확히 일치하는 origin 목록입니다. 운영에서는 SMTP, `COOKIE_SECURE=true`, HTTPS `WEB_ORIGIN`, `CORS_ORIGINS`, `API_BASE_URL`을 사용해야 합니다.
 
 가입 인증 코드와 비밀번호 재설정 메일은 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`으로 발송합니다. SceneSpect 발신 주소는 `noreply@sspect.live`이며, 메일 서비스에 등록한 발신 주소와 SMTP 로그인은 각각 `MAIL_FROM`과 `SMTP_USER`에 설정합니다. 개발 환경에서 실제 SMTP와 Discord 봇을 함께 구성하면 같은 코드 또는 링크를 양쪽에 전달합니다. 두 채널 중 하나로 전달하면 요청이 성공하며, 실패한 채널 이름만 서버 로그에 남습니다. `SMTP_HOST=console`에서는 Discord 채널이 설정된 흐름을 해당 채널로 전달합니다.
 
@@ -28,33 +94,33 @@ Discord에는 `DISCORD_BOT_TOKEN`, 가입 코드용 `DISCORD_CHANNEL_ID`, 재설
 
 ## 주요 API
 
-인증이 필요한 요청은 `Authorization: Bearer <accessToken>` 헤더를 사용합니다. Refresh Token은 `HttpOnly` 쿠키로만 전달됩니다.
+인증이 필요한 요청은 `Authorization: Bearer <accessToken>` 헤더를 사용합니다. Refresh Token은 `HttpOnly` 쿠키로만 전달됩니다. 다음은 기능별 대표 경로이며, 전체 요청·응답과 상태 코드는 Swagger UI에서 확인할 수 있습니다.
 
 | 기능 | 메서드 | 경로 |
 | --- | --- | --- |
-| 회원가입 약관 조회 및 완료 | GET, POST | `/api/v1/auth/signup/terms` |
-| 이메일 가입·인증 | POST/PATCH | `/api/v1/auth/signup/start`, `/password`, `/email`(PATCH), `/email/send`, `/email/verify` |
-| 로그인·토큰 갱신·로그아웃 | POST | `/api/v1/auth/login`, `/token/refresh`, `/logout` |
-| 비밀번호 재설정·계정 찾기 | POST | `/api/v1/auth/password/forgot`, `/password/reset`, `/account/find` |
-| 내 계정·프로필 조회 | GET | `/api/v1/auth/me` |
-| 닉네임·프로필·화면 테마·비밀번호 변경 | PATCH, POST | `/api/v1/auth/me/nickname`, `/me/profile`, `/me/theme` (`/me/display-theme`도 사용 가능), `/me/password` |
-| OAuth 로그인·계정 연결 | GET, POST | `/api/v1/auth/oauth/{provider}/start`, `/callback`, `/link/start` |
-| OAuth 이메일 확인·가입 완료 | POST | `/api/v1/auth/oauth/complete/email/send`, `/email/verify`, `/complete` |
-| 팀 목록·생성·정렬 | GET, POST, PUT | `/api/v1/teams`, `/api/v1/teams/order` |
-| 팀 설정·삭제·멤버 관리 | GET, PATCH, DELETE | `/api/v1/teams/{teamId}` 및 하위 `/members` 경로 |
-| 이메일 팀 초대·수락 | POST | `/api/v1/teams/{teamId}/invitations`, `/api/v1/teams/invitations/accept` |
-| 팀 가입 요청·검토 | POST, GET, PATCH | `/api/v1/teams/join-requests`, `/api/v1/teams/{teamId}/join-requests` |
+| 이메일 가입·로그인 | POST | `/api/v1/auth/signup/start`, `/api/v1/auth/login` |
+| 토큰 갱신·로그아웃 | POST | `/api/v1/auth/token/refresh`, `/api/v1/auth/logout` |
+| 계정 조회·탈퇴 | GET, DELETE | `/api/v1/auth/me` |
+| OAuth 로그인 시작 | GET | `/api/v1/auth/oauth/{provider}/start` |
+| 팀 목록·생성 | GET, POST | `/api/v1/teams` |
+| 팀 초대·수락 | POST | `/api/v1/teams/{teamId}/invitations`, `/api/v1/teams/invitations/accept` |
 | 팀 프로젝트 목록·생성 | GET, POST | `/api/v1/teams/{teamId}/projects` |
 | 프로젝트 조회·수정·삭제 | GET, PATCH, DELETE | `/api/v1/projects/{projectId}` |
-| 프로젝트 권한·접근 요청 | GET, PUT, DELETE, POST | `/api/v1/projects/{projectId}/members`, `/permissions/{userId}`, `/access-requests` |
-| 프로젝트 삭제 요청·검토 | POST, GET, PATCH | `/api/v1/projects/{projectId}/delete-requests`, `/api/v1/teams/{teamId}/project-delete-requests` |
-| 이미지·영상 업로드 및 조회 | POST, GET | `/api/v1/media/images`, `/api/v1/media/videos`, `/media/{filename}` |
-| 영상 분할 업로드 | POST, PUT, GET, DELETE | `/api/v1/media/videos/uploads`, `/uploads/{uploadId}/chunks/{index}`, `/uploads/{uploadId}/complete` |
-| Fusion 분석 작업 요청·상태·결과 조회 | POST, GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs` 및 하위 `/{jobId}`, `/{jobId}/result` |
-| 영상 분석 결과 저장·조회·이력 | PUT, GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis`, `/versions/{versionId}/analyses`, `/api/v1/projects/{projectId}/analyses/{analysisId}` |
-| 분석 검토 목록·검토 처리 | GET, PATCH | `/api/v1/projects/{projectId}/analysis-reviews`, `/versions/{versionId}/analysis/events/{eventId}` |
+| 영상 버전 목록·추가 | GET, POST | `/api/v1/projects/{projectId}/versions` |
+| 영상 버전 조회·다운로드 | GET | `/api/v1/projects/{projectId}/versions/{versionId}`, `/api/v1/projects/{projectId}/versions/{versionId}/download` |
+| 대표 영상 버전 전환 | PUT | `/api/v1/projects/{projectId}/versions/current` |
+| 버전별 체크리스트 | GET, PUT | `/api/v1/projects/{projectId}/versions/{versionId}/checklist` |
+| 버전별 이슈·댓글 | GET, POST | `/api/v1/projects/{projectId}/versions/{versionId}/issues`, `/api/v1/projects/{projectId}/issues/{issueId}/comments` |
+| 이미지·영상 업로드 | POST | `/api/v1/media/images`, `/api/v1/media/videos` |
+| 영상 분할 업로드 시작 | POST | `/api/v1/media/videos/uploads` |
+| 영상 분할 업로드 상태·취소 | GET, DELETE | `/api/v1/media/videos/uploads/{uploadId}` |
+| Fusion 분석 작업 요청 | POST | `/api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs` |
+| Fusion 분석 작업 상태·결과 조회 | GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs/{jobId}`, `/api/v1/projects/{projectId}/versions/{versionId}/analysis-jobs/{jobId}/result` |
+| 영상 분석 결과 저장·조회 | PUT, GET | `/api/v1/projects/{projectId}/versions/{versionId}/analysis` |
+| 분석 검토 목록 | GET | `/api/v1/projects/{projectId}/analysis-reviews` |
+| 분석 이벤트 검토 | PATCH | `/api/v1/projects/{projectId}/versions/{versionId}/analysis/events/{eventId}` |
 
-세부 요청·응답 형식과 상태 코드는 Swagger UI에서 확인할 수 있습니다.
+영상 버전과 이슈·댓글의 상세 요청·응답은 [협업 API 연동 문서](internal/docs/project-collaboration-api.md)를 참고하세요.
 
 프로젝트 공개 범위는 `TEAM`(팀원 전체 읽기) 또는 `SELECTED`(선택된 팀원만 접근)로 설정합니다. 프로젝트 작성자와 팀장·부팀장은 프로젝트 관리 권한을 가집니다. `TEAM` 프로젝트에서 편집 권한이 필요한 팀원은 `EDITOR` 접근 신청을 제출할 수 있습니다.
 
@@ -223,5 +289,3 @@ docker compose config --quiet
 통합 테스트를 실행할 때는 빈 테스트용 PostgreSQL의 연결 주소를 `SCENESPECT_TEST_DATABASE_URL`에, 테스트용 Redis의 연결 주소를 `TEST_REDIS_URL`에 지정합니다. PostgreSQL 테스트는 해당 데이터베이스에 마이그레이션을 적용합니다. 각 환경 변수가 비어 있으면 해당 저장소 통합 테스트는 건너뜁니다. 데이터 경쟁 검사까지 포함하려면 두 환경 변수를 설정한 뒤 `go test -race -p 1 ./...`를 실행합니다.
 
 Docker 데몬이 실행 중이면 `docker compose up --build`로 PostgreSQL, Redis, migration과 healthcheck까지 확인할 수 있습니다.
-
-영상 버전 조회·추가·전환과 버전별 이슈·댓글의 요청·응답 예시는 [연동 문서](internal/docs/project-collaboration-api.md)를 참고하세요.
